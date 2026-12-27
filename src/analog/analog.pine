@@ -1,0 +1,372 @@
+//@version=6
+// ─────────────────────────────────────────────────────────────────────────────
+// 차트 전망 선 (TradingView용)
+//
+// "차트 전망" 화면에 그려지는 지표와 선을 TradingView 차트에도 똑같이 그려 주는 지표입니다.
+//
+// 그리는 것
+//   1. 이동평균 10·20·60·200 (단순), 볼린저 밴드 (20, 2)
+//   2. 매물대: 최근 120봉에서 거래가 가장 많았던 가격(POC)과 거래량 70%가 몰린 구간의 위·아래
+//   3. 피보나치: 평소 한 봉 움직임(ATR)의 4배 넘게 방향이 바뀐 마지막 큰 고점(저점)에서
+//      그 뒤 지금까지의 가장 낮은(높은) 가격까지. 0 = 끝점, 1 = 시작점
+//   4. 추세선: 최근 90봉에서 고점(저점)이 세 번 이상 닿은 선.
+//      위·아래 각각 살아 있는 선 1개와 가장 최근에 깨진 선 1개까지
+//
+// 알아 둘 점
+//   - 화면에 있는 "닮은 과거 찾기"와 "오를 확률"은 이 지표에 없습니다.
+//     다른 종목들의 과거 자료가 있어야 계산할 수 있는데 TradingView 지표 안에서는 불가능하기 때문입니다.
+//   - 여기 그려지는 선들은 보기 위한 것입니다. 화면의 확률 계산에는 들어가지 않습니다.
+//   - TradingView와 화면은 시세를 받는 곳이 달라 가격이 조금 다를 수 있고, 그러면 선도 조금 다를 수 있습니다.
+// ─────────────────────────────────────────────────────────────────────────────
+indicator("차트 전망 선 (이동평균·매물대·피보나치·추세선)", shorttitle="차트 전망 선", overlay=true, max_lines_count=500, max_labels_count=500, max_bars_back=5000)
+
+// ── 설정 ────────────────────────────────────────────────────────────────────
+string G1 = "표시할 것"
+bool showMA = input.bool(true, "이동평균 10·20·60·200", group=G1)
+bool showBB = input.bool(true, "볼린저 밴드 (20, 2)", group=G1)
+bool showVP = input.bool(true, "매물대 (POC·위·아래, 최근 120봉)", group=G1)
+bool showFib = input.bool(true, "피보나치", group=G1)
+bool showTL = input.bool(true, "추세선 (세 번 이상 닿은 것)", group=G1)
+bool showTouch = input.bool(true, "추세선에 닿은 점 표시", group=G1)
+bool showTxt = input.bool(true, "선 옆에 설명 글자 표시", group=G1)
+
+string G2 = "색"
+color colTL = input.color(#e8590c, "추세선", group=G2)
+color colVP = input.color(#868e96, "매물대", group=G2)
+color colFib = input.color(#868e96, "피보나치", group=G2)
+
+// ── 고정 값 (화면과 같은 규칙) ──────────────────────────────────────────────
+float BIG = 1.0e30
+float TCH = 0.35
+float BK = 0.25
+color CLEAR = color.new(#000000, 100)
+
+// ── 1. 이동평균, 볼린저 밴드 ────────────────────────────────────────────────
+float ma10 = ta.sma(close, 10)
+float ma20 = ta.sma(close, 20)
+float ma60 = ta.sma(close, 60)
+float ma200 = ta.sma(close, 200)
+float sd20 = ta.stdev(close, 20)
+float bbU = ma20 + 2.0 * sd20
+float bbL = ma20 - 2.0 * sd20
+
+plot(showMA ? ma10 : na, title="이동평균 10", color=#f2a600, linewidth=2)
+plot(showMA ? ma20 : na, title="이동평균 20", color=#00b894, linewidth=2)
+plot(showMA ? ma60 : na, title="이동평균 60", color=#6a4ce2, linewidth=2)
+plot(showMA ? ma200 : na, title="이동평균 200", color=#8a8f98, linewidth=2)
+pBU = plot(showBB ? bbU : na, title="볼린저 위", color=color.new(#8a8f98, 55), linewidth=1)
+pBL = plot(showBB ? bbL : na, title="볼린저 아래", color=color.new(#8a8f98, 55), linewidth=1)
+fill(pBU, pBL, color=color.new(#8a8f98, 92), title="볼린저 밴드 안쪽")
+
+// ── ATR 14 (와일더 방식, 화면과 같은 계산) ──────────────────────────────────
+float prevC = na(close[1]) ? close : close[1]
+float trv = math.max(high - low, math.max(math.abs(high - prevC), math.abs(low - prevC)))
+var float atrRaw = na
+atrRaw := na(atrRaw) ? trv : atrRaw + (trv - atrRaw) / 14.0
+float atrv = bar_index >= 14 ? atrRaw : na
+
+// ── 큰 고점·저점 찾기 (ATR 4배 되돌림으로 확정). 봉마다 조금씩 이어서 계산 ──
+var int zd = 0
+var float zhi = high
+var int zhii = 0
+var float zlo = low
+var int zloi = 0
+var float zlo2 = BIG
+var int zlo2i = -1
+var float zhi2 = -BIG
+var int zhi2i = -1
+var float zlastp = na
+var int zlasti = -1
+
+if bar_index > 0
+    if zd >= 0
+        if high > zhi
+            zhi := high
+            zhii := bar_index
+            zlo2 := BIG
+        else if low < zlo2
+            zlo2 := low
+            zlo2i := bar_index
+    if zd <= 0
+        if low < zlo
+            zlo := low
+            zloi := bar_index
+            zhi2 := -BIG
+        else if high > zhi2
+            zhi2 := high
+            zhi2i := bar_index
+    if not na(atrv)
+        if zd >= 0 and zhii < bar_index and low < zhi - 4.0 * atrv
+            zlastp := zhi
+            zlasti := zhii
+            zd := -1
+            zlo := BIG
+            zloi := bar_index
+            zhi2 := -BIG
+            int s1 = math.min(bar_index - zhii - 1, 4999)
+            for off = s1 to 0
+                if low[off] < zlo
+                    zlo := low[off]
+                    zloi := bar_index - off
+            if zloi < bar_index
+                int s2 = math.min(bar_index - zloi - 1, 4999)
+                for off = s2 to 0
+                    if high[off] > zhi2
+                        zhi2 := high[off]
+                        zhi2i := bar_index - off
+        else if zd <= 0 and zloi < bar_index and high > zlo + 4.0 * atrv
+            zlastp := zlo
+            zlasti := zloi
+            zd := 1
+            zhi := -BIG
+            zhii := bar_index
+            zlo2 := BIG
+            int s3 = math.min(bar_index - zloi - 1, 4999)
+            for off = s3 to 0
+                if high[off] > zhi
+                    zhi := high[off]
+                    zhii := bar_index - off
+            if zhii < bar_index
+                int s4 = math.min(bar_index - zhii - 1, 4999)
+                for off = s4 to 0
+                    if low[off] < zlo2
+                        zlo2 := low[off]
+                        zlo2i := bar_index - off
+
+// ── 그린 선·글자 보관함 (다시 그리기 전에 지우기 위해) ──────────────────────
+var array<line> gLines = array.new<line>()
+var array<label> gLabels = array.new<label>()
+
+// 선 하나 그리기 (추세선 1개: 선, 닿은 점, 설명 글자)
+f_drawTrend(int a, float pa, float g, int br, int cnt, int ts, array<int> tAll, int t, int dr, array<int> T, array<line> lns, array<label> lbs) =>
+    bool dead = br != -1
+    int e = dead ? br : t
+    color c = dead ? color.new(colTL, 45) : colTL
+    int xa = bar_index - (t - a)
+    int xe = bar_index - (t - e)
+    float ye = pa + g * (e - a)
+    array.push(lns, line.new(xa, pa, xe, ye, color=c, width=2))
+    if showTouch
+        for q = 0 to cnt - 1
+            int i = array.get(tAll, ts + q)
+            array.push(lbs, label.new(bar_index - (t - i), pa + g * (i - a), "", color=c, style=label.style_circle, size=size.tiny))
+    if dead
+        array.push(lbs, label.new(xe, ye, "", color=c, style=label.style_xcross, size=size.tiny))
+    if showTxt
+        if dead
+            string fmt = timeframe.isintraday ? "MM-dd HH:mm" : "MM-dd"
+            string txt = (dr > 0 ? "돌파 " : "이탈 ") + str.format_time(array.get(T, e), fmt, syminfo.timezone)
+            array.push(lbs, label.new(xe, ye, txt, color=CLEAR, style=dr > 0 ? label.style_label_up : label.style_label_down, textcolor=colTL, size=size.small))
+        else
+            string txt = (dr > 0 ? "고점선 " : "저점선 ") + str.tostring(cnt) + "번 닿음"
+            array.push(lbs, label.new(xe, ye, txt, color=CLEAR, style=dr > 0 ? label.style_label_down : label.style_label_up, textcolor=colTL, size=size.small))
+    dead
+
+// 한쪽(고점선 dr = 1, 저점선 dr = -1)의 추세선을 찾아 그리기
+// P = 고가(또는 저가), C = 종가, A = ATR, T = 봉 시각. 모두 최근 봉만 담은 배열(끝이 지금 봉)
+f_trend(array<float> P, array<float> C, array<float> A, array<int> T, int dr, int a0, array<line> lns, array<label> lbs) =>
+    int n = array.size(P)
+    int t = n - 1
+    array<int> pv = array.new<int>()
+    // 꺾인 점: 좌우 3봉보다 높은 고가(낮은 저가). 마지막 3봉은 쓰지 않음
+    if n - 4 >= a0
+        for j = a0 to n - 4
+            float pj = array.get(P, j)
+            bool isPv = true
+            for w = j - 3 to j + 3
+                if (array.get(P, w) - pj) * dr > 0
+                    isPv := false
+                    break
+            if isPv
+                array.push(pv, j)
+    while array.size(pv) > 30
+        array.shift(pv)
+    int np = array.size(pv)
+    array<int> cA = array.new<int>()
+    array<float> cG = array.new<float>()
+    array<int> cN = array.new<int>()
+    array<int> cBr = array.new<int>()
+    array<float> cNow = array.new<float>()
+    array<int> cTs = array.new<int>()
+    array<float> cScore = array.new<float>()
+    array<int> tAll = array.new<int>()
+    float atrT = array.get(A, t)
+    float cT = array.get(C, t)
+    if np >= 3
+        for ia = 0 to np - 2
+            int a = array.get(pv, ia)
+            float pa = array.get(P, a)
+            for ib = ia + 1 to np - 1
+                int b = array.get(pv, ib)
+                if b - a >= 8
+                    float g = (array.get(P, b) - pa) / (b - a)
+                    int br = -1
+                    for x = a + 1 to t
+                        if (array.get(C, x) - (pa + g * (x - a))) * dr > BK * array.get(A, x)
+                            br := x
+                            break
+                    if br == -1 or br > b
+                        int en = br == -1 ? n : br
+                        int cnt = 0
+                        int ts = array.size(tAll)
+                        for ip = 0 to np - 1
+                            int i = array.get(pv, ip)
+                            if i >= a and i < en
+                                if math.abs(array.get(P, i) - (pa + g * (i - a))) <= TCH * array.get(A, i)
+                                    array.push(tAll, i)
+                                    cnt += 1
+                        float now = pa + g * (t - a)
+                        bool ok = cnt >= 3 and now > 0
+                        if ok and br == -1 and math.abs(now - cT) > 4.0 * atrT
+                            ok := false
+                        if ok and br != -1 and t - br > 20
+                            ok := false
+                        if ok
+                            int idx = array.size(cA)
+                            array.push(cA, a)
+                            array.push(cG, g)
+                            array.push(cN, cnt)
+                            array.push(cBr, br)
+                            array.push(cNow, now)
+                            array.push(cTs, ts)
+                            array.push(cScore, ((cnt * 100.0 + (en - 1 - a)) * 100.0 + (99 - a)) * 1000.0 + (999 - math.min(idx, 999)))
+                        else
+                            while array.size(tAll) > ts
+                                array.pop(tAll)
+    // 많이 닿은 선부터 보면서, 거의 같은 선(지금 값이 0.5 ATR 이내이고 닿은 점 2개 이상 겹침)은 버림
+    int nc = array.size(cA)
+    int live = -1
+    int dead = -1
+    if nc > 0
+        array<int> ord = array.sort_indices(cScore)
+        array<int> keep = array.new<int>()
+        for k = 0 to nc - 1
+            int z = array.get(ord, nc - 1 - k)
+            bool dup = false
+            int nk = array.size(keep)
+            if nk > 0
+                for m = 0 to nk - 1
+                    int y = array.get(keep, m)
+                    if math.abs(array.get(cNow, z) - array.get(cNow, y)) <= 0.5 * atrT
+                        int sh = 0
+                        for q1 = 0 to array.get(cN, z) - 1
+                            int v1 = array.get(tAll, array.get(cTs, z) + q1)
+                            for q2 = 0 to array.get(cN, y) - 1
+                                if v1 == array.get(tAll, array.get(cTs, y) + q2)
+                                    sh += 1
+                        if sh >= 2
+                            dup := true
+                            break
+            if not dup
+                array.push(keep, z)
+                int bz = array.get(cBr, z)
+                if bz == -1
+                    if live == -1
+                        live := z
+                else if dead == -1
+                    dead := z
+                else if bz > array.get(cBr, dead)
+                    dead := z
+    if live != -1
+        f_drawTrend(array.get(cA, live), array.get(P, array.get(cA, live)), array.get(cG, live), -1, array.get(cN, live), array.get(cTs, live), tAll, t, dr, T, lns, lbs)
+    if dead != -1
+        f_drawTrend(array.get(cA, dead), array.get(P, array.get(cA, dead)), array.get(cG, dead), array.get(cBr, dead), array.get(cN, dead), array.get(cTs, dead), tAll, t, dr, T, lns, lbs)
+    nc
+
+// 오른쪽으로 뻗는 가로선과 이름표
+f_level(float p, int x1, string txt, color c, string sty, int wid, int xoff, array<line> lns, array<label> lbs) =>
+    array.push(lns, line.new(x1, p, bar_index, p, extend=extend.right, color=c, style=sty, width=wid))
+    if showTxt
+        array.push(lbs, label.new(bar_index + xoff, p, txt + "  " + str.tostring(p, format.mintick), color=CLEAR, style=label.style_label_left, textcolor=c, size=size.small))
+    p
+
+// ── 마지막 봉에서만: 지우고 다시 그리기 ─────────────────────────────────────
+if barstate.islast
+    while array.size(gLines) > 0
+        line.delete(array.pop(gLines))
+    while array.size(gLabels) > 0
+        label.delete(array.pop(gLabels))
+
+    // ── 2. 매물대 (최근 120봉, 로그 가격 40칸) ──
+    if showVP
+        int nvp = math.min(120, bar_index + 1)
+        float lmin = BIG
+        float hmax = -BIG
+        float vtot = 0.0
+        for i = 0 to nvp - 1
+            lmin := math.min(lmin, low[i])
+            hmax := math.max(hmax, high[i])
+            vtot += math.max(nz(volume[i]), 0.0)
+        if vtot > 0 and lmin > 0 and hmax > lmin
+            float lo = math.log(lmin)
+            float wd = math.log(hmax) - lo
+            array<float> hst = array.new<float>(40, 0.0)
+            for i = 0 to nvp - 1
+                float ltp = math.log((high[i] + low[i] + close[i]) / 3.0)
+                int bn = int((ltp - lo) / wd * 40.0)
+                bn := math.max(0, math.min(39, bn))
+                float vv = nz(volume[i])
+                array.set(hst, bn, array.get(hst, bn) + (vv > 0 ? vv : 1e-9))
+            array<float> sm = array.new<float>(40, 0.0)
+            float tot = 0.0
+            int kmax = 0
+            for bq = 0 to 39
+                float s = array.get(hst, bq)
+                if bq > 0
+                    s += 0.5 * array.get(hst, bq - 1)
+                if bq < 39
+                    s += 0.5 * array.get(hst, bq + 1)
+                array.set(sm, bq, s)
+                tot += s
+                if s > array.get(sm, kmax)
+                    kmax := bq
+            int b0 = kmax
+            int b1 = kmax
+            float acc = array.get(sm, kmax)
+            while acc < 0.7 * tot and (b0 > 0 or b1 < 39)
+                float up = b1 < 39 ? array.get(sm, b1 + 1) : -1.0
+                float dn = b0 > 0 ? array.get(sm, b0 - 1) : -1.0
+                if up >= dn
+                    b1 += 1
+                    acc += up
+                else
+                    b0 -= 1
+                    acc += dn
+            float poc = math.exp(lo + (kmax + 0.5) / 40.0 * wd)
+            float vah = math.exp(lo + (b1 + 1) / 40.0 * wd)
+            float val = math.exp(lo + b0 / 40.0 * wd)
+            int xs = bar_index - nvp + 1
+            f_level(poc, xs, "POC", colVP, line.style_solid, 2, 3, gLines, gLabels)
+            f_level(vah, xs, "매물대 위", colVP, line.style_dashed, 1, 3, gLines, gLabels)
+            f_level(val, xs, "매물대 아래", colVP, line.style_dashed, 1, 3, gLines, gLabels)
+
+    // ── 3. 피보나치 (마지막 큰 꼭짓점 → 그 뒤 지금까지의 극값) ──
+    if showFib and zd != 0 and not na(zlastp)
+        float ep = zd < 0 ? zlo : zhi
+        int ei = zd < 0 ? zloi : zhii
+        if ep != zlastp and bar_index - zlasti < 5000
+            array.push(gLines, line.new(zlasti, zlastp, ei, ep, color=colFib, style=line.style_dotted, width=1))
+            array<float> fr = array.from(0.0, 0.236, 0.382, 0.5, 0.618, 0.786, 1.0)
+            array<string> fs = array.from("피보 0", "피보 0.236", "피보 0.382", "피보 0.5", "피보 0.618", "피보 0.786", "피보 1")
+            for q = 0 to 6
+                f_level(ep + array.get(fr, q) * (zlastp - ep), zlasti, array.get(fs, q), colFib, line.style_dotted, 1, 14, gLines, gLabels)
+
+    // ── 4. 추세선 (최근 90봉, 세 번 이상 닿은 선) ──
+    if showTL and bar_index >= 29 and not na(atrv)
+        int nn = math.min(93, bar_index + 1)
+        int base = bar_index - (nn - 1)
+        int a0 = math.max(3, math.max(bar_index + 1 - 90, 14)) - base
+        array<float> aH = array.new<float>(nn, 0.0)
+        array<float> aL = array.new<float>(nn, 0.0)
+        array<float> aC = array.new<float>(nn, 0.0)
+        array<float> aA = array.new<float>(nn, 0.0)
+        array<int> aT = array.new<int>(nn, 0)
+        for j = 0 to nn - 1
+            int off = nn - 1 - j
+            array.set(aH, j, high[off])
+            array.set(aL, j, low[off])
+            array.set(aC, j, close[off])
+            array.set(aA, j, atrv[off])
+            array.set(aT, j, time[off])
+        f_trend(aH, aC, aA, aT, 1, a0, gLines, gLabels)
+        f_trend(aL, aC, aA, aT, -1, a0, gLines, gLabels)

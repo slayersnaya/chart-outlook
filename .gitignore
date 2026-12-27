@@ -1,0 +1,9 @@
+data/
+site/
+__pycache__/
+*.pyc
+src/analog/result*.json
+src/analog/*.html
+!src/analog/template.html
+src/analog/tmp/
+*.log
