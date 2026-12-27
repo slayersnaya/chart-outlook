@@ -335,11 +335,14 @@ def chart_json(pool, k, V):
         out["paths"][str(H)] = ent
     # ---- 화면에 보여 줄 닮은 사례(서로 다른 시기)
     d2ref = 2.0 * float(sum(V.get("wv", [1.0, 1.0])[:2])); picked = []; q = ft["F"][t].astype(float)
-    for a in reps:
-        i = idx[a]
-        if all(abs(int(pool.ts[i]) - int(pool.ts[idx[b]])) >= BUCKET[iv] for b in picked):
-            picked.append(a)
-            if len(picked) == NANA: break
+    for lim in (2.0, None):      # 카드로 보여 줄 사례는 그때와 지금의 변동성이 2배 안에서 비슷한 것부터(하나도 없을 때만 제한을 푼다). 확률 계산에 쓰는 300건은 그대로
+        for a in reps:
+            i = idx[a]
+            if lim is not None and not (1 / lim <= float(sc[a]) <= lim): continue
+            if all(abs(int(pool.ts[i]) - int(pool.ts[idx[b]])) >= BUCKET[iv] for b in picked):
+                picked.append(a)
+                if len(picked) == NANA: break
+        if picked: break
     out["analogs"] = []
     for a in picked:
         i = idx[a]; it = pool.items[pool.ci[i]]; ri = int(pool.ri[i]); c0 = float(it["c"][ri]); s0 = max(0, ri - PRE)
@@ -416,9 +419,12 @@ def plan_block(pool, k, d, ft, t, n0, lv, idx, w, sc, N, grp, hm, iv, cap=None):
             if nm == "ana": st.update(z)
             else:
                 sfx = "base" if nm == "grp" else "own"; st[f"win_{sfx}"] = z["win"]; st[f"ev_{sfx}"] = z["ev"]; st[f"fill_{sfx}"] = z["fill"]
+                if nm == "grp": st["n_base"] = z["n"]
         fl = list(p["flags"]); pf = []      # fl = 규칙으로 걸리는 것(가격 구조만 봄), pf = 닮은 과거 성적으로 본 주의(규칙 통과 여부와 따로 표시: 성적으로 고르면 남은 것이 좋아 보이는 선택 효과가 생긴다)
         if st.get("n", 0) >= 2 and st.get("win") is not None:
             st["se"] = float(math.sqrt(max(st["win"] * (1 - st["win"]), 1e-9) / st["n"]))      # 목표 먼저 비율의 표본 오차(겹침 뺀 사례 수 기준)
+            wb, nb = st.get("win_base"), st.get("n_base", 0)      # 비교 쪽(아무 때나 쓴 경우)의 오차까지 넣은 차이의 표본 오차
+            if wb is not None and nb >= 2: st["se_d"] = float(math.sqrt(st["se"] ** 2 + max(wb * (1 - wb), 1e-9) / nb))
             if st["win"] < plan.WIN_MIN: pf.append(f"과거에 목표가 1에 먼저 닿은 비율이 {st['win'] * 100:.0f}%뿐")
             if st["ev"] is not None and st["ev"] < 0: pf.append(f"과거 평균 순수익이 마이너스({st['ev'] * 100:+.2f}%)")
         else: pf.append("과거 사례가 너무 적어 성적을 낼 수 없음")

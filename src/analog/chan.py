@@ -38,6 +38,7 @@ def _break_info(z, W, c, v, dr):
 
 SEP, MAJ, WICK, GAPMAX, EXT, WIDE = 5, 10, 1.5, 0.7, 1.5, 8.0
 SPANMIN, APEXK = 13, 1.5
+TENT_OLD, TENT_FAR = 6, 3.0      # 잠정 선: 두 번째 점이 6봉 이상 지났고, 선이 지금 가격에서 3 ATR 안일 때만
 LOGFAR, LOGWIDE = 0.40, 0.47      # 로그 선: 현재가에서 약 ±50% 넘게 떨어진 선은 살아 있다고 보지 않고, 폭이 60% 넘는 두 선은 한 모양으로 묶지 않는다
 
 
@@ -106,11 +107,11 @@ def analyze(h, l, c, v, W=90, k=3, gap=8, far=4.0, old=20, log=False, recent=Non
             tn = []; mjs = sorted(mj)
             for ia, A in enumerate(mjs):
                 for B in mjs[ia + 1:]:
-                    if B - A < gap or t - B > recent: continue
+                    if B - A < gap or t - B > recent or t - B < TENT_OLD: continue      # 두 번째 점이 방금 찍힌 꼭짓점이면 지금 가격이 선 근처인 것이 당연하므로 그리지 않는다
                     g = (arr[B] - arr[A]) / (B - A); x = np.arange(A + 1, n); ln = arr[A] + g * (x - A)
                     if ((cw[x] - ln) * dr > BK * atr[x]).any() or ((arr[x] - ln) * dr > WICK * atr[x]).any(): continue
                     now = arr[A] + g * (t - A)
-                    if abs(now - cw[t]) > (min(far * atr[t], LOGFAR) if log else far * atr[t]) or (t - B) > EXT * (B - A): continue
+                    if abs(now - cw[t]) > (min(TENT_FAR * atr[t], LOGFAR) if log else TENT_FAR * atr[t]) or (t - B) > EXT * (B - A): continue
                     tn.append(dict(kind=kind, i0=int(A), p0=px(arr[A]), i1=int(t), p1=px(now), touch=[int(A), int(B)], n=2, nmaj=2, bars=int(t - A), now=px(now),
                                    slope=float(g), w0=float(arr[A]), wnow=float(now), sl=float(np.expm1(g) if log else g / now), brk_i=None, log=bool(log), tent=True))
             tn.sort(key=lambda z: (-z["touch"][1], -z["bars"])); live = tn[:1]
