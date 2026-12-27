@@ -20,6 +20,8 @@ ntest = sum(bool(r.get("tested")) for r in V["rows"]); nraw = sum(bool(r.get("ok
 L.append(f"- 뒤 기간에서 {len(V['rows'])}칸 가운데 {len(V['rows']) - ntest}칸은 앞 기간에서 계수가 0 이 되어 확률이 평소 값 그대로입니다(반영 안 함, 시험 대상 아님). 시험한 **{ntest}칸** 가운데 한 칸씩 따로 보면 {nraw}칸이 평소 확률(기저율)보다 나았고, 여러 칸을 한꺼번에 본 것을 보정(Holm, 한쪽 5%)하면 **{nok}칸**이 남습니다. 숫자상 조금이라도 나았던 칸은 {npos}칸입니다.")
 L.append("- 뒤 기간은 **두 번** 계산했습니다. 두 번째는 '평소 확률'을 세는 방식을 고친 뒤(종목 자체 횟수를 성기게 뽑은 표본이 아니라 모든 봉에서 셈)이고 방법 선택은 그대로입니다. 첫 번째 때 다른 방법 21가지의 뒤 기간 성적도 참고용으로 함께 봤습니다. 따라서 이 기간은 더 이상 깨끗한 시험 구간이 아닙니다(아래 '첫 번째와 두 번째' 표).")
 L.append("- 평소 확률 자체가 뒤 기간에서 치우쳤습니다(평소 확률 평균 - 실제 오른 비율): " + ", ".join(f"{g} {min(b) * 100:+.1f}~{max(b) * 100:+.1f}%p" for g, b in {g: [r['bias'] for r in V['rows'] if r['group'] + ' ' + r['iv'] == g] for g in dict.fromkeys(r['group'] + ' ' + r['iv'] for r in V['rows'])}.items()) + ". 화면 확률도 같은 만큼 치우칠 수 있습니다.")
+L.append("- " + V["note"][2] + " p값만 더 많이 뽑아 다시 낸 것이고 뒤 기간 자료·계수·예측은 두 번째 계산 그대로입니다(세 번째로 연 것이 아닙니다).")
+L.append("- " + V["note"][3])
 L.append("- 종목 간 순위는 검증하지 않았습니다. 확률이 움직인 폭을 '같은 시각 전체 평균'과 '종목별 나머지'로 나눠 따로 잰 값은 뒤 기간 표의 '시점 몫', '종목 몫' 열에 있습니다.")
 sk = [r["skill"] for r in V["rows"]]
 L.append(f"- 오차가 줄어든 정도(skill)는 칸 평균 {pct(sum(sk) / len(sk))}, 가장 좋은 칸 {pct(max(sk))}, 가장 나쁜 칸 {pct(min(sk))}입니다. 좋게 봐도 '평소 확률에서 1~3%p 움직이는' 수준이고, 이것만으로 사고팔 근거가 되지는 않습니다.")
@@ -55,8 +57,8 @@ L.append("| 그룹 | 봉 | 기간 | 질의 수 | 시기 묶음 | Brier | 기저�
 L.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
 for r in V["rows"]:
     c = V["const"][f"{r['group']}|{r['iv']}"]["h"][str(r["h"])]
-    L.append(f"| {r['group']} | {r['iv']} | {r['h']} | {r['n']:,} | {r['nblock']} | {r['brier']:.5f} | {r['brier_base']:.5f} | {pct(r['skill'])} | {pct(r['skill_lo'])} ~ {pct(r['skill_hi'])} | {pct(r['skill_front'])} | {c['k']} | {'시험' if r['tested'] else '반영 안 함'} | {r['p'] if r['tested'] else '-'} | {('O' if r['ok_raw'] else 'X') if r['tested'] else '-'} | {('O' if r['ok'] else 'X') if r['tested'] else '-'} | {r['bias'] * 100:+.1f}%p | {pct(r['skill_time'])} | {pct(r['skill_xs'])} ({pct(r['skill_xs_lo'])} ~ {pct(r['skill_xs_hi'])}) |")
-L.append("\nskill = 1 - Brier/기저율 Brier. 0이면 기저율과 같고, 마이너스면 기저율보다 나쁩니다. p = 시기 묶음을 1만 번 다시 뽑았을 때 skill 이 0 이하였던 비율. 보정 뒤 = 시험한 칸만 분모로 한 Holm 보정(한쪽 5%). 평소 확률 치우침 = 평소 확률 평균 - 실제 오른 비율. 시점 몫 = 확률이 움직인 폭 가운데 같은 시각 전체 평균만 쓴 skill, 종목 몫 = 그 평균을 뺀 나머지만 쓴 skill.\n")
+    L.append(f"| {r['group']} | {r['iv']} | {r['h']} | {r['n']:,} | {r['nblock']} | {r['brier']:.5f} | {r['brier_base']:.5f} | {pct(r['skill'])} | {pct(r['skill_lo'])} ~ {pct(r['skill_hi'])} | {pct(r['skill_front'])} | {c['k']} | {'시험' if r['tested'] else '반영 안 함'} | {r['p'] if r['tested'] else '-'} | {('O' if r['ok_raw'] else 'X') if r['tested'] else '-'} | {(('O(여유 얇음)' if r.get('thin') else 'O') if r['ok'] else 'X') if r['tested'] else '-'} | {r['bias'] * 100:+.1f}%p | {pct(r['skill_time'])} | {pct(r['skill_xs'])} ({pct(r['skill_xs_lo'])} ~ {pct(r['skill_xs_hi'])}) |")
+L.append(f"\nskill = 1 - Brier/기저율 Brier. 0이면 기저율과 같고, 마이너스면 기저율보다 나쁩니다. p = 시기 묶음을 {V['rows'][0].get('p_nb', 10000):,}번 다시 뽑았을 때 skill 이 0 이하였던 비율(90% 범위는 1만 번). 통과 칸 가운데 p 가 기준의 절반을 넘는 칸은 '여유 얇음'으로 표시. 보정 뒤 = 시험한 칸만 분모로 한 Holm 보정(한쪽 5%). 평소 확률 치우침 = 평소 확률 평균 - 실제 오른 비율. 시점 몫 = 확률이 움직인 폭 가운데 같은 시각 전체 평균만 쓴 skill, 종목 몫 = 그 평균을 뺀 나머지만 쓴 skill.\n")
 _v1 = H / "tmp" / "v1" / "valid.json"
 if _v1.exists():
     V1 = json.loads(_v1.read_text(encoding="utf8")); o1 = {(r["group"], r["iv"], r["h"]): r for r in V1["rows"]}
@@ -92,9 +94,57 @@ for r in V["pine"]: L.append(f"| {r['group']} | {r['iv']} | {r['h']} | {r['n']:,
 if "break" in extra:
     L.append("\n## 선택 연구: 세 번 이상 닿은 선을 종가로 넘은(깬) 뒤 (앞 기간만)\n")
     L.append(extra["break"] + "\n")
-if "plan" in extra:
-    L.append("\n## 추천 진입가·손절가·목표가(plan)와 과거 빈도\n")
-    L.append(extra["plan"] + "\n")
+def plan_section():
+    """추천 진입가·손절가·목표가 절: 규칙 설명은 plan.py 의 상수에서, 숫자는 result.json 에서 직접 집계한다."""
+    import plan as PL
+    rp = H / "result.json"
+    if not rp.exists(): return ["\n## 추천 진입가·손절가·목표가(plan)와 과거 빈도\n", "result.json 이 없어 집계하지 못했습니다.\n"]
+    R = json.loads(rp.read_text(encoding="utf8")); o = ["\n## 추천 진입가·손절가·목표가(plan)와 과거 빈도\n"]
+    o.append(f"집계한 파일: result.json (만든 때 {R.get('made')}, 차트 {len(R['charts']):,}개). 이 절의 숫자는 gen_docs.py 가 그 파일에서 직접 센 값입니다. 수준은 plan.py 가 이미 계산한 구조에서 규칙으로만 뽑고(자료에 맞춘 숫자 없음), 매수만 다루며 모든 종목·봉에 같은 규칙입니다.\n")
+    o.append(f"""- **후보**: 살아 있는 고점선(저항으로만)·저점선(지지로만)과 깨진 선의 오늘 값, 장기 선, 거래가 가장 많았던 가격과 거래 많은 구간의 위·아래 끝, 피보나치, 20·60·200선, 직전 큰 꼭짓점과 최근 극값, 120봉 최고·최저. 평균 변동폭(ATR) {PL.MERGE:g}배 안의 후보는 한 묶음(값은 평균).
+- **강한 자리**: 근거가 2개 이상 겹쳤거나, 선·큰 꼭짓점·120봉 최고가(최저가)·거래가 가장 많았던 가격. 이동평균 하나, 피보나치 한 줄, 매물대 끝 하나만 있는 자리는 약한 자리.
+- **눌림 매수**: 현재가 아래 {PL.FAR:g} ATR 안의 가장 가까운 지지에서 진입({PL.NEAR:g} ATR 안이면 현재가, 없으면 현재가 - 1 ATR). 손절은 지지가 강한 자리면 그 아래 {PL.STOP_S:g} ATR, 약한 자리면 {PL.STOP:g} ATR(그 자리 바로 아래 {PL.MERGE:g} ATR 안에 다른 지지가 있으면 그 지지 아래 {PL.MERGE:g} ATR).
+- **돌파 매수**: 현재가에서 {PL.BRK_FAR:g} ATR 안의 저항(강한 저항 먼저)보다 {PL.BRK:g} ATR 위에서 종가가 끝나면 다음 봉 시가에 진입. 손절은 넘어선 저항이 강하면 그 아래 {PL.STOP_S:g} ATR, 약하면 {PL.STOP:g} ATR. {PL.BRK_FAR:g} ATR 안에 저항이 없으면 돌파 계획을 내지 않습니다.
+- **목표가 1**: 진입가 위(최소 {PL.TGAP:g} ATR) 가장 가까운 강한 저항. 너무 멀면(손익비 > {PL.RR_MAX:g}) 그 앞의 약한 저항 가운데 손익비 {PL.RR_MIN:g}~{PL.RR_MAX:g} 인 첫 자리로 당깁니다. 강한 저항이 없으면 진입 + 위험의 {PL.RR_DEF:g}배. 목표가 2 = 그다음 강한 저항.
+- **flags(규칙으로 걸리는 것, 가격 구조만 봄)**: 손익비 < {PL.RR_MIN:g} 또는 > {PL.RR_MAX:g}, 목표가가 예상 범위(가장 긴 기간의 위쪽 90% 선) 밖, 손절 폭 > {PL.RISK_MAX * 100:g}% 또는 왕복 비용의 {PL.RISK_COST:g}배 미만, 하락 추세 한가운데의 눌림 매수, 가까운 지지 없음.
+- **perf(닮은 과거 성적으로 본 주의, flags 와 따로)**: 닮은 과거에서 체결 건당 평균 순수익이 마이너스, 목표 먼저 도달이 {PL.WIN_MIN * 100:g}% 미만.
+- **과거 빈도(stat)**: 그 차트의 닮은 과거에 같은 계획을 적용(닮은 날 종가 = 현재가, 그 뒤 경로는 '지금 변동성/그때 변동성' 배율로 맞춤). 같은 봉에서 손절과 목표가 다 닿으면 손절, 끝까지 결말이 없으면 끝 종가로 정산, 왕복 비용({', '.join(f'{k} {v * 100:.2f}%' for k, v in PL.COST.items())})을 뺍니다. '아무 때나'는 같은 계획을 같은 그룹의 무작위 과거에 똑같이 적용한 값(win_base, ev_base)입니다.
+""")
+    rows = []
+    for c in R["charts"]:
+        for kind in ("pull", "brk"):
+            q = (c.get("plan") or {}).get(kind)
+            if not q or q.get("entry") is None: rows.append((c["group"] + " " + c["iv"], kind, None, None, None)); continue
+            st = q.get("stat") or {}
+            ok = st.get("n", 0) > 0 and st.get("win") is not None and st.get("win_base") is not None and st.get("ev_base") is not None
+            rows.append((c["group"] + " " + c["iv"], kind, st if ok else None, list(q.get("flags") or []), list(q.get("perf") or [])))
+    nm = {"pull": "눌림 매수", "brk": "돌파 매수"}
+    for kind in ("pull", "brk"):
+        allk = [r for r in rows if r[1] == kind]; made = [r for r in allk if r[3] is not None]
+        o.append(f"- {nm[kind]}: 차트 {len(allk):,}개 가운데 계획이 나온 것 {len(made):,}개(못 낸 것 {len(allk) - len(made):,}개), flags 없는 것 {sum(1 for r in made if not r[3]):,}개, flags 도 perf 도 없는 것 {sum(1 for r in made if not r[3] and not r[4]):,}개.")
+    o.append("\n| 묶음 | 계획 | 그룹 | 계획 수 | 목표 먼저: 닮은 과거 | 아무 때나 | 차이 | 평균 순수익: 닮은 과거 | 아무 때나 | 차이 |\n|---|---|---|---|---|---|---|---|---|---|")
+    sets = (("(a) 전체", lambda r: True), ("(b) flags 없음", lambda r: not r[3]), ("(c) flags·perf 없음", lambda r: not r[3] and not r[4]))
+    mean = lambda v: sum(v) / len(v)
+    for sn, f in sets:
+        for kind in ("pull", "brk"):
+            sub = [r for r in rows if r[1] == kind and r[2] is not None and f(r)]
+            for g in ["전체"] + list(dict.fromkeys(r[0] for r in rows)):
+                z = [r[2] for r in sub if g == "전체" or r[0] == g]
+                if not z: o.append(f"| {sn} | {nm[kind]} | {g} | 0 | - | - | - | - | - | - |"); continue
+                w, wb, e, eb = mean([x["win"] for x in z]), mean([x["win_base"] for x in z]), mean([x["ev"] for x in z]), mean([x["ev_base"] for x in z])
+                o.append(f"| {sn} | {nm[kind]} | {g} | {len(z):,} | {w * 100:.1f}% | {wb * 100:.1f}% | {(w - wb) * 100:+.1f}%p | {e * 100:+.2f}% | {eb * 100:+.2f}% | {(e - eb) * 100:+.2f}%p |")
+    o.append("""
+읽는 법과 주의:
+
+- (a)와 (b)는 가격 구조만으로 나눈 묶음이라 '닮은 과거 대 아무 때나'의 차이를 그대로 볼 수 있습니다. 차이가 0 근처면 닮은 모양이라서 유리하다는 증거가 없다는 뜻입니다.
+- **(c)는 닮은 과거의 성적이 나쁜 계획(perf)을 뺀 묶음, 즉 성적으로 고른 묶음입니다. 여기서 닮은 과거 쪽 숫자가 좋아 보이는 것은 선택 효과입니다**(성적이 좋은 것만 남겼으니 남은 것의 성적이 좋은 것은 당연함). 앞으로도 그만큼 좋다는 근거가 아닙니다.
+- 모든 차트가 같은 날의 계산이라 서로 독립이 아닙니다. 차이의 오차 범위는 낼 수 없고, 하루치 결과로 결론을 낼 수 없습니다.
+- 순수익이 플러스로 보이는 것에는 지금 명단에 남아 있는 종목만 쓴 것(생존 편향)과 과거 상승장의 영향이 섞여 있습니다. 손절가를 뚫는 갭 말고는 미끄러짐을 넣지 않았습니다.
+""")
+    return o
+
+
+L += plan_section()
 if "more" in extra:
     L.append("\n## 결과 파일을 만들 때 더한 처리\n")
     L.append(extra["more"] + "\n")
@@ -112,7 +162,7 @@ L.append("""- **생존 편향**: 지수 구성 종목은 2026-12-22 현재 명�
 - 같은 시기의 종목들은 함께 움직이므로 질의 수가 수만 개여도 독립된 정보는 '시기 묶음' 수(표의 시기 묶음 열) 정도입니다.
 - 방법을 고르는 데 앞 기간을 썼지만 특징 정의·구간 경계·겹침 단위 같은 설계 선택은 전체 자료의 성질을 아는 상태에서 했습니다. 뒤 기간은 두 번 계산했고(두 번째는 평소 확률 계산 방식 수정), 첫 번째 때 다른 방법 21가지의 뒤 기간 성적도 함께 봤습니다. 방법 선택은 바꾸지 않았지만 이 기간은 더 이상 깨끗한 시험 구간이 아닙니다.
 - 표본 선택: 과거 봉은 '그 뒤 가장 긴 기간까지 끊김(거래정지·빠진 봉·자료 오류로 본 급변)이 없는 봉'만 후보와 질의로 씁니다. 끊기기 직전의 봉들은 빠지므로, 상장폐지·거래정지 직전의 움직임은 결과에 들어 있지 않습니다.
-- 미국 주식에서 하루 -33%~-65% 급락(미국 묶음 원본 기준 134건)은 분사·특별배당 미반영일 가능성이 있지만 고치지 않고 그대로 썼습니다. 하루 +150% 초과·-65% 미만만 자료 오류로 보고 이어 붙이지 않았습니다.
+- 미국 주식에서 하루 -33%~-65% 급락(미국 묶음 원본 기준 134건)은 분사·특별배당 미반영일 가능성이 있지만 고치지 않고 그대로 썼습니다. 고치지 않은 까닭: 어느 것이 분사·특별배당이고 어느 것이 실제 급락인지 이 자료만으로 가릴 수 없고, 자료 처리를 바꾸면 지표와 후보가 달라져 앞·뒤 기간 검증을 또 다시 해야 하기(뒤 기간을 세 번째로 열게 되기) 때문입니다. 하루 +150% 초과·-65% 미만만 자료 오류로 보고 이어 붙이지 않았습니다.
 - 거래 없이 채워진 날(거래량 0, 고가=저가, 종가가 전날과 같음)은 뺐습니다(미국 91종목 14,554봉). 이런 날이 원본의 30%를 넘는 4종목(AMCR, FER, FERG, SW)은 화면에서 뺐습니다.
 - 수수료·세금·체결 차이를 넣지 않았습니다. 이 프로젝트의 단타 연구처럼, 확률이 평소와 1~3%p 다른 정도로는 비용을 넘기 어렵습니다.
 - 후보와 질의를 성기게 뽑았습니다(계산 시간 때문에). 닮은 사례의 날짜가 며칠 단위로 듬성듬성한 까닭입니다.

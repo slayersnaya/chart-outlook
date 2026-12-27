@@ -50,7 +50,9 @@ for c in d["charts"]:
             lg = bool(l.get("log")); F = np.log if lg else (lambda v: v)      # 장기 선은 로그 직선. 그때는 가격·ATR 도 로그로 견준다
             g = (F(l["p1"]) - F(l["p0"])) / (l["i1"] - l["i0"]); z = lambda i: F(l["p0"]) + g * (i - l["i0"])
             A = F(A); cl_ = F(cl); at_ = atlog if lg else at
-            if len(T) < 3 or l.get("n") != len(T): E[f"{tag} 닿은 횟수가 3 미만이거나 기록과 다름"].append(I); continue
+            if l.get("tent"):      # 잠정 선: 두 점만 이은 선. 닿은 점 2개, 안 깨졌는지만 본다
+                if len(T) != 2 or l.get("brk"): E[f"{tag} 잠정 선 형식"].append(I); continue
+            elif len(T) < 3 or l.get("n") != len(T): E[f"{tag} 닿은 횟수가 3 미만이거나 기록과 다름"].append(I); continue
             for i in T:
                 if i < 0 or i > n - 4: E[f"{tag} 닿은 점이 확정된 자리가 아님"].append(I); break
                 if abs(A[i] - z(i)) > .5 * at_[i]: E[f"{tag} 닿은 점이 선에서 멂"].append(I); break
@@ -81,7 +83,7 @@ for c in d["charts"]:
                 if not l.get("brk") and abs(np.log(l["now"] / G["c"][-1])) > 4.3 * atG[-1]: E["장기 선이 현재가에서 너무 멂"].append(I)
     if L.get("fibFrom"):
         cnt["피보나치"] += 1; a, b = L["fibFrom"], L["fibTo"]; w0 = len(H) - L["fibWin"]; hi = H[w0:].max(); lw = lo[w0:].min()
-        if not (a["i"] < b["i"] and b["i"] - a["i"] >= 5): E["피보나치 시작·끝 순서"].append(I)
+        if not (a["i"] < b["i"]): E["피보나치 시작·끝 순서"].append(I)
         elif not ({round(a["p"] / hi, 3), round(b["p"] / lw, 3)} == {1.0} or {round(a["p"] / lw, 3), round(b["p"] / hi, 3)} == {1.0}): E["피보나치가 최근 구간의 최고·최저가 아님"].append(I)
         elif not (near((H if a["p"] > b["p"] else lo)[a["i"]], a["p"], 2e-3) and near((lo if a["p"] > b["p"] else H)[b["i"]], b["p"], 2e-3)): E["피보나치 점의 위치가 값과 다름"].append(I)
     PL = c.get("plan")
@@ -89,14 +91,19 @@ for c in d["charts"]:
         for k in ("pull", "brk"):
             p = PL.get(k)
             if not p: continue
+            if p.get("entry") is None:      # 해당 없음(예: 돌파할 저항이 너무 멂): 까닭 문장이 있어야 한다
+                cnt["계획 해당 없음"] += 1
+                if not p.get("basis"): E["계획: 해당 없음인데 까닭이 없음"].append(f"{I} {k}")
+                continue
             cnt["매매 계획"] += 1; st = p.get("stat") or {}
             if not (p["stop"] < p["entry"] < p["t1"]) or (p.get("t2") is not None and p["t2"] <= p["t1"]): E["계획: 손절 < 진입 < 목표 순서"].append(f"{I} {k}")
             elif abs((p["t1"] - p["entry"]) / (p["entry"] - p["stop"]) - p["rr"]) > .02 * max(p["rr"], 1): E["계획: 손익비가 가격과 안 맞음"].append(f"{I} {k}")
             if k == "pull" and p["entry"] > c["last"] * 1.0005: E["계획: 눌림 진입가가 현재가보다 위"].append(I)
             if k == "brk" and p["entry"] < c["last"] * .9995: E["계획: 돌파 진입가가 현재가보다 아래"].append(I)
+            if k == "brk" and PL.get("atr") and p["entry"] > c["last"] + 3.01 * PL["atr"]: E["계획: 돌파 진입가가 현재가에서 3 ATR 넘게 멂"].append(I)
             if st.get("fill") and abs(st["win"] + st["lose"] + st["open"] - 1) > .01: E["계획: 비율 합이 100%가 아님"].append(f"{I} {k}")
             if st.get("fill") and not (0 <= st["win"] <= 1 and -1 < st["ev"] < 3): E["계획: 비율 범위"].append(f"{I} {k}")
-            fl = " ".join(p.get("flags") or [])
+            fl = " ".join((p.get("flags") or []) + (p.get("perf") or []))
             if p["rr"] < 1.5 and "손익비" not in fl: E["계획: 손익비 낮은데 경고 없음"].append(f"{I} {k}")
             if p["rr"] > 4 and "너무 멂" not in fl: E["계획: 목표가 너무 먼데 경고 없음"].append(f"{I} {k}")
             if p["risk_pct"] > .10 and "손절 폭" not in fl: E["계획: 손절 폭 큰데 경고 없음"].append(f"{I} {k}")

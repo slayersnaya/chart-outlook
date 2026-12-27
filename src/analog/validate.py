@@ -218,6 +218,17 @@ def predict(base, xs, co):
     return np.clip(p, 0.03, 0.97)
 
 
+PNB = 400000                                              # p값을 낼 때 다시 뽑는 횟수(Holm 기준이 0.004 안팎이라 수십만 번이 필요)
+
+
+def boot_p(e_m, e_b, blk, nb=PNB, seed=11, chunk=20000):
+    """시기 묶음을 nb 번 다시 뽑았을 때 skill 이 0 이하인 비율(한쪽 p값)."""
+    u, inv = np.unique(blk, return_inverse=True); sm = np.bincount(inv, e_m); sb = np.bincount(inv, e_b); rng = np.random.default_rng(seed); bad = 0
+    for a in range(0, nb, chunk):
+        ix = rng.integers(0, len(u), (min(chunk, nb - a), len(u))); bad += int((sm[ix].sum(1) >= sb[ix].sum(1)).sum())
+    return (bad + 1) / (nb + 1)
+
+
 def boot_skill(e_m, e_b, blk, nb=1000, seed=7, pval=False):
     """묶음(같은 시기) 단위로 다시 뽑아 skill = 1 - Brier/Brier_기저율 의 5%·95% 범위."""
     u, inv = np.unique(blk, return_inverse=True); sm = np.bincount(inv, e_m); sb = np.bincount(inv, e_b)
@@ -309,6 +320,7 @@ def back(choice_name):
             p = predict(base[:, j], xs, co)
             em = (p - y) ** 2; eb = (base[:, j] - y) ** 2
             sk, lo, hi, nb, pv = boot_skill(em[bk], eb[bk], blk[bk], nb=10000, pval=True)
+            pv = boot_p(em[bk], eb[bk], blk[bk])      # 범위(lo, hi)는 1만 번, p값만 더 많이 뽑아 정밀하게
             skf = 1 - em[fr].mean() / eb[fr].mean()
             # 같은 시각 평균을 뺀 성적: 움직인 폭 d = p - 평소 를 '그 시각 전체 평균(시점 몫)'과 '종목별 나머지(종목 구별 몫)'로 나눠 따로 잰다
             dd = (p - base[:, j])[bk]; tt = b["qT"][bk]; ut, it_ = np.unique(tt, return_inverse=True); ct = np.bincount(it_); tm = np.bincount(it_, dd) / ct; tm = np.where(ct >= 3, tm, 0.0)[it_]
@@ -334,7 +346,7 @@ def back(choice_name):
                                   width_ratio=round(float((U8 - L8)[bk].mean() / (u8 - l8)[bk].mean()), 4), score_ratio=round(float(winkler(L8[bk], U8[bk], yl[bk]) / winkler(l8[bk], u8[bk], yl[bk])), 4)))
                 ch[str(H)].update(s80=s80, s50=s50)
             rows.append(dict(group=grp, iv=iv, h=H, n=int(bk.sum()), nblock=nb, brier=round(float(em[bk].mean()), 5), brier_base=round(float(eb[bk].mean()), 5),
-                             skill=round(sk, 4), skill_lo=round(lo, 4), skill_hi=round(hi, 4), ok=ok, ok_raw=ok, tested=tested, p=round(pv, 5) if tested else None, ok_holm=False, skill_front=round(float(skf), 4), up_rate=round(float(y[bk].mean()), 4), base_mean=round(float(base[bk, j].mean()), 4),
+                             skill=round(sk, 4), skill_lo=round(lo, 4), skill_hi=round(hi, 4), ok=ok, ok_raw=ok, tested=tested, p=round(pv, 6) if tested else None, p_nb=PNB, ok_holm=False, thin=False, skill_front=round(float(skf), 4), up_rate=round(float(y[bk].mean()), 4), base_mean=round(float(base[bk, j].mean()), 4),
                              bias=round(float(base[bk, j].mean() - y[bk].mean()), 4), skill_time=round(float(sk_t), 4), skill_xs=round(float(sx), 4), skill_xs_lo=round(float(sxl), 4), skill_xs_hi=round(float(sxh), 4)))
             allp.setdefault((grp, iv), []).append((p[bk], y[bk])); allp.setdefault(("전체", iv), []).append((p[bk], y[bk]))
             for nm_, mk in segs.items():
@@ -364,13 +376,18 @@ def back(choice_name):
     T = sorted([r for r in rows if r["tested"]], key=lambda r: r["p"]); alive = True
     for i, r in enumerate(T):
         alive = alive and r["p"] <= 0.05 / (len(T) - i); r["ok_holm"] = bool(alive); r["p_need"] = round(0.05 / (len(T) - i), 5)
+        r["thin"] = bool(alive and r["p"] > 0.5 * r["p_need"])      # 통과했지만 p 가 기준의 절반을 넘는 칸: 여유가 얇다
     for r in rows:
         r["ok"] = bool(r["ok_holm"]); const[f"{r['group']}|{r['iv']}"]["h"][str(r["h"])]["ok"] = r["ok"]
     nok = sum(r["ok"] for r in rows); ntest = len(T); nraw = sum(r["ok_raw"] for r in rows)
     bias_txt = []
     for g_ in dict.fromkeys(r["group"] + " " + r["iv"] for r in rows):
         bb = [r["bias"] for r in rows if r["group"] + " " + r["iv"] == g_]; bias_txt.append(f"{g_} {min(bb) * 100:+.1f}~{max(bb) * 100:+.1f}%p")
-    tsk = [r for r in rows if r["ok"]]
+    tsk = [r for r in rows if r["ok"]]; thin = [r for r in rows if r["thin"]]
+    try:
+        fb = json.loads((TMP / "front.txt").read_text(encoding="utf8").split("기저율 종류별 Brier(앞 기간 고르기 구간, 그룹 평균): ")[1].split(" -> ")[0]); ks = sorted((k for k in fb if k != "None"), key=int)
+        mtxt = (f"평소 확률에서 종목 자체 비율을 그룹 비율 쪽으로 당기는 세기 m={m} 은 견준 값({', '.join(ks)}) 가운데 " + ("가장 큰 끝값에서 골라졌고, 앞 기간 오차가 " + f"{ks[-2]}→{ks[-1]} 에서 아직 줄고 있어({fb[ks[-2]]:.5f}→{fb[ks[-1]]:.5f}) 더 큰 값이 최적일 수 있습니다. 뒤 기간 숫자가 또 바뀌므로 더 넓혀 다시 고르지는 않았습니다." if str(m) == ks[-1] else "골랐습니다."))
+    except Exception: mtxt = f"평소 확률의 당김 세기 m={m}."
     rs = 1 - sum(x[0] for x in rawacc) / sum(x[1] for x in rawacc)
     hi_y = np.concatenate([x[2] for x in rawacc]); lo_y = np.concatenate([x[3] for x in rawacc]); hi_d = np.concatenate([x[4] for x in rawacc]); lo_d = np.concatenate([x[5] for x in rawacc])
     rawtxt = (f"보정 전 비율(닮은 과거에서 실제로 오른 비율)을 그대로 믿으면 어땠는지도 뒤 기간에서 쟀습니다. 평소 확률만 말할 때보다 오차가 {abs(rs) * 100:.2f}% {'줄었' if rs > 0 else '늘었'}습니다. "
@@ -378,6 +395,8 @@ def back(choice_name):
     note = [
         "검증 방법: 과거의 어느 날에 서서 그날까지의 자료만으로 확률을 내고, 실제로 올랐는지와 맞춰 봤습니다. 방법과 '평소 확률 쪽으로 당기는 정도'는 앞 기간에서만 정했고, 뒤 기간(주식 2017년 이후, 코인 일봉 2023년 이후, 4시간봉 2023년 7월 이후, 1시간봉 2025년 이후)은 방법을 고른 뒤에 열었습니다. 다만 뒤 기간은 두 번 계산했습니다(두 번째는 '평소 확률'을 세는 방식을 고친 뒤이고 방법 선택은 그대로). 첫 번째 때 다른 방법 21가지의 뒤 기간 성적도 참고용으로 함께 봤으므로, 이 기간은 더 이상 한 번도 안 본 깨끗한 시험 구간이 아닙니다.",
         f"결과: {len(rows)}칸(그룹·봉·기간) 가운데 {len(rows) - ntest}칸은 앞 기간에서 계수가 0 이 되어 확률이 평소 값 그대로입니다(반영 안 함, 시험 대상 아님). 시험한 {ntest}칸 가운데 한 칸씩 따로 보면 {nraw}칸이 평소 확률보다 나았고, 여러 칸을 한꺼번에 본 것을 보정(Holm)하면 {nok}칸이 남습니다. 나머지 칸은 차이가 없거나 우연과 구별되지 않습니다.",
+        ("통과한 칸 가운데 " + ", ".join(f"{r['group']} {r['iv']} {r['h']}봉(p={r['p']:.4f}, 기준 {r['p_need']:.4f})" for r in thin) + "은 여유가 얇습니다(p 가 기준의 절반을 넘음). 다시 뽑는 횟수가 적으면 판정이 뒤집힐 수 있는 정도입니다. " if thin else "통과한 칸은 모두 p 가 기준의 절반 아래입니다. ") + f"p값은 시기 묶음을 {PNB:,}번 다시 뽑아 냈습니다.",
+        mtxt,
         "평소 확률 자체도 뒤 기간에서 치우쳤습니다(평소 확률 평균 - 실제로 오른 비율): " + ", ".join(bias_txt) + ". 플러스면 평소 확률이 실제보다 높았다는 뜻입니다. 화면의 확률도 같은 만큼 치우칠 수 있습니다.",
         "종목 간 순위는 검증하지 않았습니다. 통과한 칸에서 확률이 움직인 폭을 '같은 시각 전체 평균'과 '종목별 나머지'로 나누면, 시각 평균만 쓴 skill 은 " + ", ".join(f"{r['group']} {r['iv']} {r['h']}봉 {r['skill_time'] * 100:+.2f}%" for r in tsk) + "이고 종목별 나머지만 쓴 skill 은 " + ", ".join(f"{r['skill_xs'] * 100:+.2f}%" for r in tsk) + "입니다(같은 순서). 즉 통과한 칸의 개선은 대부분 '지금 시장 전체가 어떤 때인가'에서 나왔고, '어느 종목이 더 나은가'를 가려내는 몫은 0 근처입니다. 같은 날 여러 종목의 확률을 견줘 순위를 매기는 용도로는 검증되지 않았습니다.",
         "skill 은 '평소 확률만 말했을 때보다 오차가 몇 % 줄었는지'입니다. 0이면 차이 없음, 마이너스면 오히려 나빴다는 뜻입니다. 범위(skill_lo~skill_hi)는 같은 시기를 통째로 다시 뽑아 구한 90% 범위입니다.",

@@ -37,6 +37,7 @@ def _break_info(z, W, c, v, dr):
 
 
 SEP, MAJ, WICK, GAPMAX, EXT, WIDE = 5, 10, 1.5, 0.7, 1.5, 8.0
+SPANMIN, APEXK = 13, 1.5
 LOGFAR, LOGWIDE = 0.40, 0.47      # 로그 선: 현재가에서 약 ±50% 넘게 떨어진 선은 살아 있다고 보지 않고, 폭이 60% 넘는 두 선은 한 모양으로 묶지 않는다
 
 
@@ -82,8 +83,9 @@ def analyze(h, l, c, v, W=90, k=3, gap=8, far=4.0, old=20, log=False, recent=Non
                         if dv < tc[-1][1]: tc[-1] = (i, dv)
                     else: tc.append((i, dv))
                 tc = [int(i) for i, _ in tc]
-                if len(tc) < 3: continue
+                if len(tc) < 3 or len(set(tc) & mj) < 2: continue      # 큰 꼭짓점 2개 이상에 닿아야 한다
                 span = tc[-1] - tc[0]
+                if span < SPANMIN: continue
                 if max(np.diff(tc)) > GAPMAX * span or (end - 1 - tc[-1]) > EXT * span: continue
                 now = arr[A] + g * (t - A)
                 if not log and now <= 0: continue
@@ -100,17 +102,31 @@ def analyze(h, l, c, v, W=90, k=3, gap=8, far=4.0, old=20, log=False, recent=Non
             keep.append(z)
         live = [z for z in keep if z["brk_i"] is None][:1]
         dead = sorted([z for z in keep if z["brk_i"] is not None], key=lambda z: (-z["brk_i"], -z["nmaj"], -z["n"]))[:1]      # 가장 최근에 깨진 선
+        if not live:      # 세 번 닿은 살아 있는 선이 없으면: 큰 꼭짓점 두 개를 이은 잠정 선(2번 닿음) 하나를 흐리게 보여 준다
+            tn = []; mjs = sorted(mj)
+            for ia, A in enumerate(mjs):
+                for B in mjs[ia + 1:]:
+                    if B - A < gap or t - B > recent: continue
+                    g = (arr[B] - arr[A]) / (B - A); x = np.arange(A + 1, n); ln = arr[A] + g * (x - A)
+                    if ((cw[x] - ln) * dr > BK * atr[x]).any() or ((arr[x] - ln) * dr > WICK * atr[x]).any(): continue
+                    now = arr[A] + g * (t - A)
+                    if abs(now - cw[t]) > (min(far * atr[t], LOGFAR) if log else far * atr[t]) or (t - B) > EXT * (B - A): continue
+                    tn.append(dict(kind=kind, i0=int(A), p0=px(arr[A]), i1=int(t), p1=px(now), touch=[int(A), int(B)], n=2, nmaj=2, bars=int(t - A), now=px(now),
+                                   slope=float(g), w0=float(arr[A]), wnow=float(now), sl=float(np.expm1(g) if log else g / now), brk_i=None, log=bool(log), tent=True))
+            tn.sort(key=lambda z: (-z["touch"][1], -z["bars"])); live = tn[:1]
         for z in live + dead:
             z["brk"] = _break_info(z, Wk, c, v, dr) if z["brk_i"] is not None else None
             z.pop("brk_i"); res.append(z)
-    up = next((z for z in res if z["kind"] == "고점선" and z["brk"] is None), None)
-    lo = next((z for z in res if z["kind"] == "저점선" and z["brk"] is None), None)
+    up = next((z for z in res if z["kind"] == "고점선" and z["brk"] is None and not z.get("tent")), None)      # 모양·현재 채널은 세 번 닿은 선끼리만
+    lo = next((z for z in res if z["kind"] == "저점선" and z["brk"] is None and not z.get("tent")), None)
     shape = None; now = None
     if up and lo and up["wnow"] > lo["wnow"]:
         wd = up["wnow"] - lo["wnow"]; L = t - min(up["touch"][0], lo["touch"][0])
         u = up["slope"] * L / wd; w = lo["slope"] * L / wd; f = 0.25          # 본 구간 동안 선이 움직인 양 ÷ 지금 폭. 0.25 미만 차이는 같은 기울기로 본다
         if wd <= (min(WIDE * atr[t], LOGWIDE) if log else WIDE * atr[t]):                                             # 폭이 8 ATR 을 넘는 두 선은 한 모양으로 묶지 않는다
             if abs(u - w) < f: m = (u + w) / 2; shape = "박스" if abs(m) < f else "상승 채널" if m > 0 else "하락 채널"
+            elif u < w and wd / (lo["slope"] - up["slope"]) > APEXK * L:      # 좁아지긴 하지만 만나는 점이 모양 길이의 1.5배보다 멀면 채널로 부른다
+                m = (u + w) / 2; shape = ("박스" if abs(m) < f else "상승 채널" if m > 0 else "하락 채널") + "(조금 좁아짐)"
             elif u < w: shape = "상승 쐐기" if (u > f and w > f) else "하락 쐐기" if (u < -f and w < -f) else "삼각 수렴"
             else: shape = "확대형"
         dg = lo["slope"] - up["slope"]

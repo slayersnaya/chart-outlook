@@ -72,7 +72,7 @@ def describe(key, d, ft, t, iv):
         return "거래량", f"{r:.1f}배", f"거래량이 직전 20{u} 평균의 {r:.1f}배입니다."
     if key == "pocd":
         poc = ft["poc"][t]; p = (c / poc - 1) * 100
-        return "매물대(POC)와의 거리", f"{p:+.1f}%", f"최근 120{u} 매물대 중심({fmt_p(poc)})보다 {abs(p):.1f}% {sg(p)}에 있습니다."
+        return "거래가 가장 많았던 가격과의 거리", f"{p:+.1f}%", f"최근 120{u} 매물대 중심({fmt_p(poc)})보다 {abs(p):.1f}% {sg(p)}에 있습니다."
     if key == "fib":
         lp, ep = ft["zz"][0][t], ft["zz"][5][t]
         if not (lp == lp and ep == ep) or lp == ep: return "최근 작은 파동의 되돌림", "-", "확정된 꼭짓점이 아직 없습니다."
@@ -84,7 +84,7 @@ def describe(key, d, ft, t, iv):
         return f"60{u} 평균 흐름 띠 안 위치", w, f"최근 60{u} 평균 흐름 띠(가운데 추세선 ± 흩어진 폭)의 {w}에 있습니다. 닿은 점으로 그은 선과는 다른 계산입니다."
     if key == "chs":
         p = (math.exp(ft["ch"][0][t] * 60) - 1) * 100
-        return f"추세(60{u} 기울기)", f"{p:+.1f}%", f"최근 60{u} 추세가 {'오르는' if p >= 0 else '내리는'} 방향({p:+.1f}%)입니다."
+        return f"60{u} 평균 흐름의 방향", f"{p:+.1f}%", f"최근 60{u} 동안 평균 흐름(가운데 추세선)이 {abs(p):.1f}% {'올랐' if p >= 0 else '내렸'}습니다."
     if key == "lchp":
         z = ft["raw"]["lchp"][t]; w = "위쪽 끝" if z > 1.5 else "위쪽" if z > 0.5 else "아래쪽 끝" if z < -1.5 else "아래쪽" if z < -0.5 else "가운데"
         p = (math.exp(ft["lch"][0][t] * 250) - 1) * 100
@@ -154,11 +154,15 @@ def levels(d, ft, n0, novol):
     # 피보나치: 최근 120봉의 가장 높은 고가와 가장 낮은 저가를 잇는 큰 파동. 먼저 나온 쪽이 시작, 나중 쪽이 끝(되돌림은 끝에서부터 잰다)
     fa = max(a, n0); hh = d["h"][fa:]; ll = d["l"][fa:]
     iH = fa + int(len(hh) - 1 - np.argmax(hh[::-1])); iL = fa + int(len(ll) - 1 - np.argmin(ll[::-1]))
-    if abs(iH - iL) >= FIBMIN and d["h"][iH] > d["l"][iL]:
+    if iH != iL and d["h"][iH] > d["l"][iL]:
         (i0, p0), (i1, p1) = sorted([(iH, float(d["h"][iH])), (iL, float(d["l"][iL]))])
         out["fibFrom"] = dict(i=int(i0 - n0), p=sig5(p0, 6)); out["fibTo"] = dict(i=int(i1 - n0), p=sig5(p1, 6)); out["fibOpen"] = bool(t - i1 <= 3); out["fibWin"] = int(n - fa)
+        if abs(iH - iL) < FIBMIN: out["fibShort"] = int(abs(iH - iL))      # 급등락 한 번으로 만들어진 짧은 구간
+        at_ = ft["atr"]; wk = []      # 끝점 봉의 꼬리가 평균 변동폭의 2배를 넘으면 '꼬리 기준'이라고 알린다
+        if at_[iH] == at_[iH] and d["h"][iH] - max(d["o"][iH], d["c"][iH]) > 2 * at_[iH]: wk.append("최고가")
+        if at_[iL] == at_[iL] and min(d["o"][iL], d["c"][iL]) - d["l"][iL] > 2 * at_[iL]: wk.append("최저가")
+        if wk: out["fibWick"] = wk
         out["fib"] = [dict(r=r, p=sig5(p1 + r * (p0 - p1), 6)) for r in (0, 0.236, 0.382, 0.5, 0.618, 0.786, 1)]
-    elif iH != iL: out["fibWhy"] = f"최근 {n - fa}봉의 최고가와 최저가가 {abs(iH - iL)}봉밖에 안 떨어져 있어(급등락 한 번) 긋지 않았습니다."
     slope, icpt, rsd = ft["ch"]; out["reg"] = []
     if slope[t] == slope[t]:          # 60봉 회귀 채널(계산에 쓰는 것. 화면에서는 기본으로 그리지 않음)
         i0 = max(t - 59 - n0, 0); y0 = icpt[t] + slope[t] * (i0 + n0 - (t - 59)); y1 = icpt[t] + slope[t] * 59
@@ -321,7 +325,9 @@ def chart_json(pool, k, V):
             if nm == "dn": dist = np.where(end < -1e-3, dist, np.inf)
             if nm == "mid":      # 가운데 예상이 0 이 아니면 끝 방향이 같은 사례만(화면에 나가는 반올림 값 기준). 정확히 0 이면 끝이 ±(구름 폭/10) 안인 사례
                 q50d = sig5(math.expm1(tgt), 4); endd = np.array([sig5(math.exp(x), 4) for x in end]) - 1.0
-                dist = np.where((endd > 0) if q50d > 0 else (endd < 0) if q50d < 0 else (np.abs(end) <= wid / 10), dist, np.inf)
+                dist = np.where((endd > 0) if q50d > 0 else (endd < 0) if q50d < 0 else (np.abs(endd) <= 0.003), dist, np.inf)      # 가운데 예상이 정확히 0 이면 끝이 ±0.3% 안인 사례만
+                if pfin[j] < 0.5: dist = np.where(endd <= 0, dist, np.inf)      # 상승 확률이 50% 미만이면 끝이 0 이하, 초과면 0 이상인 사례만(없으면 가운데 캔들을 내지 않는다)
+                elif pfin[j] > 0.5: dist = np.where(endd >= 0, dist, np.inf)
             if not np.isfinite(dist).any(): continue
             a = int(np.argmin(dist)); it, ri, o_, h_, l_, c_ = ohlc(a, 1, H + 1)
             if (nm == "up" and c_[-1] <= 1) or (nm == "dn" and c_[-1] >= 1): continue
@@ -347,7 +353,7 @@ def chart_json(pool, k, V):
         why = "비슷한 점: " + ", ".join(parts) + (", 최근 가격 흐름 모양." if shp < 0.8 else ".")
         nn = lambda arr: [sig5(float(v_) / c0, 4) for v_ in arr[s0:ri + hm + 1]]      # 닮은 사례 그림은 그때 실제 크기 그대로
         out["analogs"].append(dict(tk=it["tk"], name=hname(it["tk"], it["name"]), date=tfmt(it["ts"][ri], iv), sim=int(round(100 * max(0.0, 1 - math.sqrt(d2[a] / d2ref)))),
-                                   why=why, pre=int(ri - s0), same=bool(it["tk"] == tk), o=nn(it["o"]), h=nn(it["h"]), l=nn(it["l"]), c=nn(it["c"]),
+                                   why=why, pre=int(ri - s0), same=bool(it["tk"] == tk), vs=sig5(float(sc[a]), 3), o=nn(it["o"]), h=nn(it["h"]), l=nn(it["l"]), c=nn(it["c"]),
                                    ret={str(H): round(float(it["c"][ri + H] / it["c"][ri] - 1), 5) for j, H in enumerate(Hs)}))
     out["plan"] = plan_block(pool, k, d, ft, t, n0, out["levels"], idx, w, sc, N, grp, hm, iv, float(out["pred"][-1]["q90"]))
     notes = []
@@ -410,15 +416,15 @@ def plan_block(pool, k, d, ft, t, n0, lv, idx, w, sc, N, grp, hm, iv, cap=None):
             if nm == "ana": st.update(z)
             else:
                 sfx = "base" if nm == "grp" else "own"; st[f"win_{sfx}"] = z["win"]; st[f"ev_{sfx}"] = z["ev"]; st[f"fill_{sfx}"] = z["fill"]
-        fl = list(p["flags"])
+        fl = list(p["flags"]); pf = []      # fl = 규칙으로 걸리는 것(가격 구조만 봄), pf = 닮은 과거 성적으로 본 주의(규칙 통과 여부와 따로 표시: 성적으로 고르면 남은 것이 좋아 보이는 선택 효과가 생긴다)
         if st.get("n", 0) >= 2 and st.get("win") is not None:
             st["se"] = float(math.sqrt(max(st["win"] * (1 - st["win"]), 1e-9) / st["n"]))      # 목표 먼저 비율의 표본 오차(겹침 뺀 사례 수 기준)
-            if st["win"] < plan.WIN_MIN: fl.append(f"과거에 목표가 1에 먼저 닿은 비율이 {st['win'] * 100:.0f}%뿐")
-            if st["ev"] is not None and st["ev"] < 0: fl.append(f"과거 평균 순수익이 마이너스({st['ev'] * 100:+.2f}%)")
-        else: fl.append("과거 사례가 너무 적어 성적을 낼 수 없음")
+            if st["win"] < plan.WIN_MIN: pf.append(f"과거에 목표가 1에 먼저 닿은 비율이 {st['win'] * 100:.0f}%뿐")
+            if st["ev"] is not None and st["ev"] < 0: pf.append(f"과거 평균 순수익이 마이너스({st['ev'] * 100:+.2f}%)")
+        else: pf.append("과거 사례가 너무 적어 성적을 낼 수 없음")
         st = {a_: (sig5(b_, 4) if isinstance(b_, float) else b_) for a_, b_ in st.items()}
         out[kind] = dict(entry=sig5(p["entry"], 6), stop=sig5(p["stop"], 6), t1=sig5(p["t1"], 6), t2=sig5(p["t2"], 6) if p["t2"] is not None else None, why=p["why"], basis=p["basis"],
-                         risk_pct=sig5(p["risk_pct"], 4), rr=sig5(p["rr"], 4), stat=st, flags=fl, mid=[dict(p=sig5(m_["p"], 6), why=m_["why"]) for m_ in p.get("mid", [])])
+                         risk_pct=sig5(p["risk_pct"], 4), rr=sig5(p["rr"], 4), stat=st, flags=fl, perf=pf, mid=[dict(p=sig5(m_["p"], 6), why=m_["why"]) for m_ in p.get("mid", [])])
     return out
 
 

@@ -56,7 +56,7 @@ def test_touch_lines():
                 for z in A0["lines"]:
                     nline += 1; arr = h if z["kind"] == "고점선" else l; dr = 1 if z["kind"] == "고점선" else -1; tag = f"{tk} {key[1]} {m}"
                     g = (z["p1"] - z["p0"]) / (z["i1"] - z["i0"]); line = lambda x: z["p0"] + g * (x - z["i0"])
-                    check("닿은 횟수", z["n"] == len(z["touch"]) >= 3, tag)
+                    check("닿은 횟수", z["n"] == len(z["touch"]) >= (2 if z.get("tent") else 3), tag)      # 잠정 선은 두 점
                     check("닿은 점은 확정된 꺾인 점", all(m - 90 <= i <= t - 3 and ((arr[i] == arr[i - 3:i + 4].max()) if dr > 0 else (arr[i] == arr[i - 3:i + 4].min())) for i in z["touch"]), tag)
                     check("닿은 점 거리", all(abs(arr[i] - line(i)) <= 0.35 * atr[i] + 1e-6 * arr[i] for i in z["touch"]), tag)
                     x = np.arange(z["i0"] + 1, m); out = (c[x] - line(x)) * dr > 0.25 * atr[x] + 1e-9 * c[x]
@@ -167,16 +167,16 @@ def test_json(path):
             if "mid" in pt:
                 e = math.log(pt["mid"]["c"][-1]); q = math.log1p(p["q50"])
                 ce = pt["mid"]["c"][-1] - 1
-                check("가운데 캔들 끝 방향", (ce > 0) if p["q50"] > 0 else (ce < 0) if p["q50"] < 0 else abs(e) <= wid / 10 + 1e-3, f"{tag} end {e:.4f} q50 {q:.4f}")
+                check("가운데 캔들 끝 방향", ((ce > 0) if p["q50"] > 0 else (ce < 0) if p["q50"] < 0 else abs(ce) <= 0.003 + 1e-9) and (ce <= 0 if p["up"] < 0.5 else ce >= 0 if p["up"] > 0.5 else True), f"{tag} end {e:.4f} q50 {q:.4f} up {p['up']}")
         for z in c["levels"]["lines"]:
             if z["kind"] in ("고점선", "저점선"):
-                check("선 필드", z["n"] == len(z["touch"]) >= 3 and all(0 <= i <= n - 4 for i in z["touch"]) and 0 <= z["i0"] < z["i1"] <= n - 1, cid)
+                check("선 필드", z["n"] == len(z["touch"]) >= (2 if z.get("tent") else 3) and all(0 <= i <= n - 4 for i in z["touch"]) and 0 <= z["i0"] < z["i1"] <= n - 1, cid)
                 if z["brk"]: check("선 깨짐 위치", max(z["touch"]) < z["brk"]["i"] <= n - 1 and n - 1 - z["brk"]["i"] <= 20, cid)
         L = c["levels"].get("long")
         if c["iv"] in ("1d", "4h", "1h") and check("장기 보기 있음", bool(L) and len(L["t"]) == len(L["c"]) == len(L["h"]) == len(L["l"]) == len(L["o"]) <= 156, cid):
             for z in L["lines"]:
                 nL = len(L["c"])
-                check("장기 선 필드", z["n"] == len(z["touch"]) >= 3 and all(0 <= i <= nL - 4 for i in z["touch"]) and "c0" in z and abs(z["c1"] - z["now"]) <= abs(z["now"]) * 1e-3, cid)
+                check("장기 선 필드", z["n"] == len(z["touch"]) >= (2 if z.get("tent") else 3) and all(0 <= i <= nL - 4 for i in z["touch"]) and "c0" in z and abs(z["c1"] - z["now"]) <= abs(z["now"]) * 1e-3, cid)
                 if z["brk"]: check("장기 선 깨짐 위치", max(z["touch"]) < z["brk"]["i"] <= nL - 1 and nL - 1 - z["brk"]["i"] <= 26, cid)
         if c["levels"].get("fibFrom"): check("피보나치 순서", c["levels"]["fibFrom"]["i"] <= c["levels"]["fibTo"]["i"], cid)
         check("닮은 사례 수", 1 <= len(c["analogs"]) <= 6, cid); seen = []
@@ -215,7 +215,7 @@ def test_plan():
     pl = plan.make(101.5, 1.0, cs)
     check("눌림 진입 = 가장 가까운 지지", abs(pl["pull"]["entry"] - 100.6) < 1e-9 and abs(pl["pull"]["stop"] - 99.6) < 1e-9, str(pl["pull"]))
     check("눌림 목표 = 진입 위 가장 가까운 강한 저항, 약한 저항은 도중 목록", abs(pl["pull"]["t1"] - 104) < 1e-9 and abs(pl["pull"]["t2"] - 110) < 1e-9 and [m["p"] for m in pl["pull"]["mid"]] == [102.5], str(pl["pull"]))
-    check("돌파 진입 = 저항 + 0.25 ATR", abs(pl["brk"]["entry"] - 104.25) < 1e-9 and abs(pl["brk"]["stop"] - 103) < 1e-9 and abs(pl["brk"]["t1"] - 110) < 1e-9, str(pl["brk"]))
+    check("돌파 진입 = 저항 + 0.25 ATR", abs(pl["brk"]["entry"] - 104.25) < 1e-9 and abs(pl["brk"]["stop"] - 103.5) < 1e-9 and abs(pl["brk"]["t1"] - 110) < 1e-9, str(pl["brk"]))
     p2 = plan.make(100.3, 1.0, [(99.0, "z", "both"), (100.2, "a", "both")])
     check("현재가 부근 지지 -> 현재가 진입, 손절 아래 지지 밑으로", p2["pull"]["entry"] == 100.3 and abs(p2["pull"]["stop"] - 98.5) < 1e-9, str(p2["pull"]))
     p3 = plan.make(100.0, 1.0, [(90.0, "x", "both")])

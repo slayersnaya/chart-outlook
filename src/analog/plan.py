@@ -14,6 +14,7 @@ MERGE, NEAR, FAR, STOP, BRK, RR_MIN, RR_DEF = 0.5, 0.25, 3.0, 1.0, 0.25, 1.5, 2.
 
 
 RR_MAX = 4.0
+STOP_S, BRK_FAR = 0.5, 3.0
 RISK_MAX, RISK_COST, WIN_MIN, TGAP = 0.10, 10.0, 0.10, 0.5      # 손절 폭 상한, 손절 폭 ÷ 왕복 비용 하한, 목표 도달 하한, 목표가와 진입가 최소 간격(ATR)
 
 
@@ -27,11 +28,11 @@ def cands(price, lv, ma, lp, ep, hi120, lo120, nlast, u="봉"):
         if z.get("kind") not in ("고점선", "저점선") or z["i1"] == z["i0"]: continue
         v = z["p0"] + (z["p1"] - z["p0"]) / (z["i1"] - z["i0"]) * (nlast - z["i0"])      # 선의 오늘 값(깨진 선도 그대로 늘린 값)
         top = z["kind"] == "고점선"
-        if not z.get("brk"): add(v, f"{z['kind']}({z['n']}번 닿음)", "res" if top else "sup")
+        if not z.get("brk"): add(v, ("잠정 " if z.get("tent") else "") + f"{z['kind']}({z['n']}번 닿음)", "res" if top else "sup")
         else: add(v, "넘어선 고점선(이제 지지가 될 수 있음)" if top else "깨진 저점선(이제 저항이 될 수 있음)")
     for z in ((lv.get("long") or {}).get("lines") or []):
         if z.get("kind") in ("고점선", "저점선") and not z.get("brk") and z.get("c1") is not None:
-            add(z["c1"], f"장기 {z['kind']}({z['n']}번 닿음)", "res" if z["kind"] == "고점선" else "sup")
+            add(z["c1"], ("잠정 " if z.get("tent") else "") + f"장기 {z['kind']}({z['n']}번 닿음)", "res" if z["kind"] == "고점선" else "sup")
     add(lv.get("poc"), "거래가 가장 많았던 가격")
     if not lv.get("vahEdge"): add(lv.get("vah"), "거래 많은 구간의 위 끝")
     if not lv.get("valEdge"): add(lv.get("val"), "거래 많은 구간의 아래 끝")
@@ -94,21 +95,28 @@ def make(price, atr, cs, cap=None, trend=None, cost=0.002):
         s = near[-1]
         if price - s[0] < NEAR * atr: pl["entry"] = price; pl["why"]["entry"] = "현재가(바로 아래 지지: " + "·".join(s[1]) + ")"; pl["basis"].append("지지가 현재가 부근이라 현재가에 진입")
         else: pl["entry"] = s[0]; pl["why"]["entry"] = "·".join(s[1]); pl["basis"].append("현재가 아래 가장 가까운 지지에서 진입")
-        stop = s[0] - STOP * atr; pl["why"]["stop"] = "진입 지지에서 평균 변동폭(ATR) 1배 아래"
+        tight = strong(s[1])      # 지지가 강한 자리(선·큰 꼭짓점·근거 겹침)면 그 아래 0.5배, 약한 자리면 1배 아래
+        stop = s[0] - (STOP_S if tight else STOP) * atr; pl["why"]["stop"] = f"진입 지지에서 평균 변동폭 {'0.5' if tight else '1'}배 아래"
         below = [x for x in sup if stop - MERGE * atr <= x[0] <= stop]      # 손절 자리 바로 아래 0.5 ATR 안에 다른 지지가 있으면 그 아래로
         if below: stop = below[0][0] - MERGE * atr; pl["why"]["stop"] = "아래 지지(" + "·".join(below[0][1]) + ")에서 평균 변동폭 0.5배 아래"
         pl["stop"] = stop
     else:
-        pl["entry"] = price - atr; pl["stop"] = price - 2 * atr; pl["why"]["entry"] = "현재가에서 평균 변동폭(ATR) 1배 아래"; pl["why"]["stop"] = "진입가에서 평균 변동폭 1배 아래"
+        pl["entry"] = price - atr; pl["stop"] = price - 2 * atr; pl["why"]["entry"] = "현재가에서 평균 변동폭 1배 아래"; pl["why"]["stop"] = "진입가에서 평균 변동폭 1배 아래"
         pl["basis"].append("가까운 지지 없음(평균 변동폭 3배 안)"); pl["flags"].append("가까운 지지가 없어 진입가에 근거가 약함")
-    if trend == "down": pl["flags"].append("하락 추세 한가운데의 역추세 매수(가격이 60선 아래, 60선이 200선 아래)")
+    if trend == "down": pl["flags"].append("내리는 흐름을 거슬러 사는 자리(가격이 60선 아래, 60선이 200선 아래)")
     res["pull"] = pl
     # ---- 돌파 매수
     bk = dict(entry=None, stop=None, t1=None, t2=None, why={}, basis=[], flags=[])
     if rst:
-        r = next((x for x in rst if strong(x[1])), rst[0]); rst = [r]      # 넘어설 저항도 강한 저항을 먼저 본다(이동평균 한 줄만 넘는 것은 돌파로 치지 않음)
+        nearb = [x for x in rst if x[0] + BRK * atr <= price + BRK_FAR * atr]      # 현재가에서 3 ATR 안의 저항만 돌파 대상으로 본다
+        r = next((x for x in nearb if strong(x[1])), nearb[0] if nearb else None)
+    if rst and r is None:
+        bk["basis"].append(f"가장 가까운 저항이 현재가에서 평균 변동폭의 {BRK_FAR:g}배보다 멀어 지금은 돌파 매수 자리가 아님")
+    elif rst:
+        rst = [r]      # 넘어설 저항도 강한 저항을 먼저 본다(이동평균 한 줄만 넘는 것은 돌파로 치지 않음)
         bk["entry"] = max(r[0] + BRK * atr, price); bk["stop"] = r[0] - STOP * atr
-        bk["why"]["entry"] = "·".join(r[1]) + "보다 평균 변동폭(ATR) 0.25배 위"; bk["why"]["stop"] = "넘어선 저항에서 평균 변동폭 1배 아래"; bk["basis"].append("현재가 위 가장 가까운 저항을 종가로 넘으면 다음 봉 시가에 진입")
+        bk["stop"] = r[0] - (STOP_S if strong(r[1]) else STOP) * atr
+        bk["why"]["entry"] = "·".join(r[1]) + "보다 평균 변동폭 0.25배 위"; bk["why"]["stop"] = f"넘어선 저항에서 평균 변동폭 {'0.5' if strong(r[1]) else '1'}배 아래"; bk["basis"].append("현재가 위 가장 가까운 저항을 종가로 넘으면 다음 봉 시가에 진입")
     else: bk["basis"].append("현재가 위에 저항 후보가 없음")
     res["brk"] = bk
     for p in res.values():
