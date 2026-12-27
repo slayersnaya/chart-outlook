@@ -60,6 +60,11 @@ def cluster(cs, atr):
 STRONG = ("고점선", "저점선", "장기", "넘어선", "깨진", "직전 큰", "최근 고점", "최근 저점", "최근 120", "거래가 가장 많았던")
 
 
+def firm(names):
+    """선·큰 꼭짓점·구간 최고가·거래가 가장 많았던 가격처럼 그 자체로 강한 근거가 하나라도 들었는가(약한 자리끼리 겹친 것은 아님)."""
+    return any(n.startswith(STRONG) for n in names)
+
+
 def strong(names):
     """목표로 삼을 만한 저항인가: 근거가 두 가지 이상 겹쳤거나, 선·큰 꼭짓점·구간 최고가·거래가 가장 많았던 가격.
     이동평균 하나, 피보나치 한 줄, 매물대 끝 하나만 있는 자리는 '도중의 약한 저항'으로만 적는다."""
@@ -97,6 +102,7 @@ def make(price, atr, cs, cap=None, trend=None, cost=0.002):
         s = near[-1]
         if price - s[0] < NEAR * atr: pl["entry"] = price; pl["why"]["entry"] = "현재가(바로 아래 지지: " + "·".join(s[1]) + ")"; pl["basis"].append("지지가 현재가 부근이라 현재가에 진입")
         else: pl["entry"] = s[0]; pl["why"]["entry"] = "·".join(s[1]); pl["basis"].append("현재가 아래 가장 가까운 지지에서 진입")
+        if not strong(s[1]): pl["flags"].append("지지가 약한 자리 한 줄뿐(" + "·".join(s[1]) + ")")
         tight = strong(s[1])      # 지지가 강한 자리(선·큰 꼭짓점·근거 겹침)면 그 아래 0.5배, 약한 자리면 1배 아래
         stop = s[0] - (STOP_S if tight else STOP) * atr; pl["why"]["stop"] = f"진입 지지에서 평균 변동폭 {'0.5' if tight else '1'}배 아래"
         if stop > pl["entry"] - STOP_MIN * atr: stop = pl["entry"] - STOP_MIN * atr; pl["why"]["stop"] = "진입가에서 평균 변동폭 1배 아래(지지 바로 아래는 너무 좁아 넓힘)"
@@ -112,7 +118,7 @@ def make(price, atr, cs, cap=None, trend=None, cost=0.002):
     bk = dict(entry=None, stop=None, t1=None, t2=None, why={}, basis=[], flags=[])
     if rst:
         nearb = [x for x in rst if x[0] + BRK * atr <= price + BRK_FAR * atr]      # 현재가에서 3 ATR 안의 저항만 돌파 대상으로 본다
-        r = next((x for x in nearb if strong(x[1])), nearb[0] if nearb else None)
+        r = next((x for x in nearb if firm(x[1])), nearb[0] if nearb else None)      # 넘을 저항은 선·큰 꼭짓점 같은 강한 근거가 든 자리를 먼저
     if rst and r is None:
         bk["basis"].append(f"가장 가까운 저항이 현재가에서 평균 변동폭의 {BRK_FAR:g}배보다 멀어 지금은 돌파 매수 자리가 아님")
     elif rst:
@@ -121,7 +127,7 @@ def make(price, atr, cs, cap=None, trend=None, cost=0.002):
         bk["stop"] = r[0] - (STOP_S if strong(r[1]) else STOP) * atr
         bk["why"]["entry"] = "·".join(r[1]) + "보다 평균 변동폭 0.25배 위"; bk["why"]["stop"] = f"넘어선 저항에서 평균 변동폭 {'0.5' if strong(r[1]) else '1'}배 아래"
         if bk["stop"] > bk["entry"] - STOP_MIN * atr: bk["stop"] = bk["entry"] - STOP_MIN * atr; bk["why"]["stop"] = "진입가에서 평균 변동폭 1배 아래(넘어선 저항 바로 아래는 너무 좁아 넓힘)"
-        if not strong(r[1]): bk["flags"].append("넘을 저항이 약한 자리 한 줄뿐(" + "·".join(r[1]) + ")")
+        if not firm(r[1]): bk["flags"].append("넘을 저항에 추세선·큰 고점 같은 강한 근거가 없음(" + "·".join(r[1]) + ")")
         if trend == "down": bk["flags"].append("내리는 흐름 속의 돌파(가격이 60선 아래, 60선이 200선 아래)")
         bk["basis"].append("현재가 위 가장 가까운 저항을 종가로 넘으면 다음 봉 시가에 진입")
     else: bk["basis"].append("현재가 위에 저항 후보가 없음")
@@ -130,13 +136,15 @@ def make(price, atr, cs, cap=None, trend=None, cost=0.002):
         if p["entry"] is None: p["basis"] = " ".join(p["basis"]); continue
         if p["stop"] <= 0 or p["stop"] >= p["entry"]:
             p.update(entry=None, stop=None, why={}); p["basis"] = "평균 변동폭이 가격에 비해 너무 커서 손절가를 잡을 수 없음"; continue
+        if p["entry"] - p["stop"] < RISK_COST * cost * p["entry"]:      # 변동이 작은 종목: 평균 변동폭 1배가 왕복 비용의 10배보다 좁으면 그만큼 넓힌다
+            p["stop"] = p["entry"] * (1 - RISK_COST * cost); p["why"]["stop"] = f"진입가에서 왕복 비용의 {RISK_COST:g}배 아래(평균 변동폭 1배는 비용에 비해 너무 좁아 넓힘)"
         risk = p["entry"] - p["stop"]; _targets(p["entry"], risk, atr, [x for x in rcl if x[0] > (rst[0][0] if p is bk else 0)], p)
         p["risk_pct"] = risk / p["entry"]; p["rr"] = (p["t1"] - p["entry"]) / risk; p["basis"] = ". ".join(p["basis"])
         if p["rr"] < RR_MIN: p["flags"].append(f"가장 가까운 저항까지 손익비가 1 : {p["rr"]:.2f} 로 낮음(기준 1 : {RR_MIN:g})")
         if p["rr"] > RR_MAX: p["flags"].append(f"목표가 1이 너무 멂(손익비 1 : {p['rr']:.1f}, 기준 1 : {RR_MAX:g} 이하)")
         if cap is not None and p["t1"] > price * (1 + cap): p["flags"].append("목표가 1이 예상 범위(가장 긴 기간의 위쪽 90% 선) 밖")
         if p["risk_pct"] > RISK_MAX: p["flags"].append(f"손절 폭이 {p['risk_pct'] * 100:.1f}%로 큼(기준 {RISK_MAX * 100:g}%)")
-        if p["risk_pct"] < RISK_COST * cost: p["flags"].append(f"손절 폭 {p['risk_pct'] * 100:.2f}%가 왕복 비용 {cost * 100:.2f}%에 비해 너무 좁음")
+        if p["risk_pct"] < RISK_COST * cost * 0.999: p["flags"].append(f"손절 폭 {p['risk_pct'] * 100:.2f}%가 왕복 비용 {cost * 100:.2f}%에 비해 너무 좁음")
     return res
 
 

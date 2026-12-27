@@ -176,6 +176,7 @@ def levels(d, ft, n0, novol):
             for ky in ("i", "ret", "fail"):
                 if z["brk"].get(ky) is not None: z["brk"][ky] -= n0
     out["lines"] = r6(a["lines"]); out["shape"] = a["shape"]; out["chan"] = r6(a["now"])
+    out["swing"] = {k_: [[int(i - n0), sig5(p_, 6)] for i, p_ in v_] for k_, v_ in (a.get("swing") or {}).items()}
     out["long"] = r6(chan.long_view(d["ts"], d["o"], d["h"], d["l"], d["c"], d["v"], d["iv"], core.is_coin(d["tk"]), n - n0)) if d["iv"] in chan.LONG else None
     if out["long"]:
         for ky in "ohlc": out["long"][ky] = [sig5(x, 5) for x in out["long"][ky]]

@@ -53,7 +53,7 @@ def analyze(h, l, c, v, W=90, k=3, gap=8, far=4.0, old=20, log=False, recent=Non
     - 마지막 닿은 뒤 지금까지가 닿은 구간의 EXT 배를 넘으면 버린다(짧게 닿고 길게 늘인 선).
     - 살아 있는 선은 마지막으로 닿은 지 recent봉 이내."""
     h, l, c, v = (np.asarray(x, float) for x in (h, l, c, v))
-    n = len(c); t = n - 1; res = []
+    n = len(c); t = n - 1; res = []; sw = {}
     if recent is None: recent = W // 2
     if n < 30: return dict(lines=[], shape=None, now=None)
     hw, lw, cw = (np.log(h), np.log(l), np.log(c)) if log else (h, l, c)
@@ -64,6 +64,7 @@ def analyze(h, l, c, v, W=90, k=3, gap=8, far=4.0, old=20, log=False, recent=Non
     for kind, arr, dr in (("고점선", hw, 1), ("저점선", lw, -1)):
         ext = (lambda i, m: arr[i] == arr[max(i - m, 0):i + m + 1].max()) if dr > 0 else (lambda i, m: arr[i] == arr[max(i - m, 0):i + m + 1].min())
         pv = [i for i in range(a0, n - k) if ext(i, k)]; mj = {i for i in pv if ext(i, MAJ)}
+        sw["hi" if dr > 0 else "lo"] = [[int(i), px(arr[i])] for i in sorted(mj)[-2:]]      # 최근 큰 고점(저점) 두 개: 선이 없을 때도 흐름을 말해 주려고
         cands = []
         for ia, A in enumerate(pv):
             for B in pv[ia + 1:]:
@@ -91,9 +92,9 @@ def analyze(h, l, c, v, W=90, k=3, gap=8, far=4.0, old=20, log=False, recent=Non
                 now = arr[A] + g * (t - A)
                 if not log and now <= 0: continue
                 if br is None and (abs(now - cw[t]) > (min(far * atr[t], LOGFAR) if log else far * atr[t]) or t - tc[-1] > recent): continue
-                if br is not None and t - br > old: continue
+                stale = br is not None and t - br > old      # 오래전에 깨진 선: 다른 선이 하나도 없을 때만 흐리게 보여 준다
                 e = br if br is not None else t
-                cands.append(dict(kind=kind, i0=int(A), p0=px(arr[A]), i1=int(e), p1=px(arr[A] + g * (e - A)), touch=tc, n=len(tc), nmaj=len(set(tc) & mj),
+                cands.append(dict(kind=kind, i0=int(A), p0=px(arr[A]), i1=int(e), p1=px(arr[A] + g * (e - A)), touch=tc, n=len(tc), nmaj=len(set(tc) & mj), stale=bool(stale),
                                   bars=int(end - 1 - A), now=px(now), slope=float(g), w0=float(arr[A]), wnow=float(now),
                                   sl=float(np.expm1(g) if log else g / now), brk_i=br, log=bool(log)))
         cands.sort(key=lambda z: (-z["nmaj"], -z["n"], -z["bars"], z["i0"]))
@@ -102,7 +103,8 @@ def analyze(h, l, c, v, W=90, k=3, gap=8, far=4.0, old=20, log=False, recent=Non
             if any(abs(z["wnow"] - y["wnow"]) <= 0.5 * atr[t] and len(set(z["touch"]) & set(y["touch"])) >= 2 for y in keep): continue
             keep.append(z)
         live = [z for z in keep if z["brk_i"] is None][:1]
-        dead = sorted([z for z in keep if z["brk_i"] is not None], key=lambda z: (-z["brk_i"], -z["nmaj"], -z["n"]))[:1]      # 가장 최근에 깨진 선
+        dall = sorted([z for z in keep if z["brk_i"] is not None], key=lambda z: (-z["brk_i"], -z["nmaj"], -z["n"]))
+        dead = [z for z in dall if not z["stale"]][:1]; stl = [z for z in dall if z["stale"]][:1]      # 가장 최근에 깨진 선
         if not live:      # 세 번 닿은 살아 있는 선이 없으면: 큰 꼭짓점 두 개를 이은 잠정 선(2번 닿음) 하나를 흐리게 보여 준다
             tn = []; mjs = sorted(mj)
             for ia, A in enumerate(mjs):
@@ -115,9 +117,13 @@ def analyze(h, l, c, v, W=90, k=3, gap=8, far=4.0, old=20, log=False, recent=Non
                     tn.append(dict(kind=kind, i0=int(A), p0=px(arr[A]), i1=int(t), p1=px(now), touch=[int(A), int(B)], n=2, nmaj=2, bars=int(t - A), now=px(now),
                                    slope=float(g), w0=float(arr[A]), wnow=float(now), sl=float(np.expm1(g) if log else g / now), brk_i=None, log=bool(log), tent=True))
             tn.sort(key=lambda z: (-z["touch"][1], -z["bars"])); live = tn[:1]
+        if not live and not dead: dead = stl      # 살아 있는 선도, 잠정 선도, 최근에 깨진 선도 없으면 가장 최근에 깨진 옛 선 하나
         for z in live + dead:
             z["brk"] = _break_info(z, Wk, c, v, dr) if z["brk_i"] is not None else None
-            z.pop("brk_i"); res.append(z)
+            z.pop("brk_i")
+            if not z.pop("stale", False): z.pop("stale", None)
+            else: z["old"] = True
+            res.append(z)
     up = next((z for z in res if z["kind"] == "고점선" and z["brk"] is None and not z.get("tent")), None)      # 모양·현재 채널은 세 번 닿은 선끼리만
     lo = next((z for z in res if z["kind"] == "저점선" and z["brk"] is None and not z.get("tent")), None)
     shape = None; now = None
@@ -136,7 +142,7 @@ def analyze(h, l, c, v, W=90, k=3, gap=8, far=4.0, old=20, log=False, recent=Non
                    apex=(float(apex) if apex is not None and apex < 400 else None))
     for z in res:
         for ky in ("slope", "w0", "wnow"): z.pop(ky)
-    return dict(lines=res, shape=shape, now=now)
+    return dict(lines=res, shape=shape, now=now, swing=sw)
 
 
 LONG = {"1d": "1w", "4h": "1d", "1h": "4h"}
@@ -169,7 +175,8 @@ def long_view(ts, o, h, l, c, v, iv, coin, ncur, NB=156):
         if z["brk"]:
             for key in ("i", "ret", "fail"):
                 if z["brk"][key] is not None: z["brk"][key] -= cut
+    swg = {k_: [[i - cut, p_] for i, p_ in v_ if i - cut >= 0] for k_, v_ in (a.get("swing") or {}).items()}
     r = r.iloc[cut:]
     fmt = "%Y-%m-%d" if big in ("1w", "1d") else "%Y-%m-%d %H:%M"
     lab = (r.index - pd.Timedelta(days=1) if big == "1d" else r.index).strftime(fmt).tolist() if big != "1w" else [idx[int(i)].strftime(fmt) for i in r["last"].values]
-    return dict(iv=big, t=lab, o=r["o"].tolist(), h=r["h"].tolist(), l=r["l"].tolist(), c=r["c"].tolist(), lines=a["lines"], shape=a["shape"], now=a["now"])
+    return dict(iv=big, t=lab, o=r["o"].tolist(), h=r["h"].tolist(), l=r["l"].tolist(), c=r["c"].tolist(), lines=a["lines"], shape=a["shape"], now=a["now"], swing=swg)
