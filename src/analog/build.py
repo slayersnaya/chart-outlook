@@ -26,6 +26,8 @@ if WEB:
     for f in (out / "c").glob("*.json.gz"): f.unlink()
     for c in d["charts"]:
         (out / "c" / (re.sub(r"[^A-Za-z0-9._-]", "_", c["id"]) + ".json.gz")).write_bytes(gzip.compress(json.dumps(c, ensure_ascii=False, separators=(",", ":")).encode(), 9, mtime=0))
+    import shutil
+    for f in (D / "app").iterdir(): shutil.copy(f, out / f.name)      # 앱으로 설치할 때 쓰는 파일(아이콘, 설정, 오프라인용)
     out = out / "index.html"
 body = "" if WEB else "\n".join(f'<script type="application/octet-stream" id="c:{c["id"]}">{pk(c)}</script>' for c in d["charts"])
 z = pk(light)
@@ -34,4 +36,9 @@ assert "</script" not in p
 t = (D / "template.html").read_text("utf-8"); k = '<script type="application/octet-stream" id="D">'
 assert t.count(k) == 1
 h = t.replace("/*DATA*/", z).replace("/*PINE*/", p).replace("</body>", body + "\n</body>")
+if WEB:
+    h = h.replace("<title>", '<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#12161c"><link rel="apple-touch-icon" href="icon-192.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="차트 전망"><title>', 1)
+    h = h.replace("</body>", """<script>if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();const b=document.createElement('button');b.type='button';b.className='btn';b.textContent='앱으로 설치';b.style.cssText='margin-left:auto;white-space:nowrap';b.onclick=()=>{e.prompt();b.remove()};document.querySelector('.bar').append(b)});</script>
+</body>""")
 out.write_text(h, "utf-8"); print(out, round(len(h.encode()) / 1e6, 2), "MB · 차트", len(d["charts"]))
