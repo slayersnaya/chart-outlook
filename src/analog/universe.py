@@ -53,7 +53,7 @@ def n(tk, iv):
     p = OUT / f"{tk.replace('^', '_')}_{iv}.pkl"; return len(pd.read_pickle(p)) if p.exists() else 0
 if __name__ == "__main__":
     t0 = time.time(); base = rows(); st = [r for r in base if r[0] != "코인"]; seen = {r[1] for r in st}
-    kr = [(c + ".KS", nm) for c, nm in list(W.WIDE_KS.items())[:100]] + [(c + ".KQ", nm) for c, nm in list(W.WIDE_KQ.items())[:30]]
+    kr = [(c + ".KS", nm) for c, nm in list(W.WIDE_KS.items())] + [(c + ".KQ", nm) for c, nm in list(W.WIDE_KQ.items())]
     for tk, nm in kr:
         if tk not in seen: st.append(("한국", tk, nm, "KRX:" + tk[:6]))
     for x in US_ADD.split("|"):
