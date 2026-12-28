@@ -200,7 +200,8 @@ def feats(d):
     tr = np.maximum(h - l, np.maximum(np.abs(h - pc), np.abs(l - pc)))
     atr = S(tr).ewm(alpha=1 / 14, adjust=False).mean().to_numpy().copy(); atr[:14] = np.nan
     ma = {k: S(c).rolling(k).mean().to_numpy().copy() for k in (10, 20, 60, 200)}
-    sd20 = S(c).rolling(20).std(ddof=0).to_numpy().copy()
+    sd20 = np.full(len(c), np.nan)      # 창마다 직접 계산(누적 방식은 옛 가격이 아주 큰 종목에서 오차가 남)
+    if len(c) >= 20: sd20[19:] = np.lib.stride_tricks.sliding_window_view(c, 20).std(1)
     f = {}
     with np.errstate(all="ignore"):
         for k in (10, 20, 60, 200): f[f"d{k}"] = np.log(c / ma[k]) / (sig * math.sqrt(k / 2))

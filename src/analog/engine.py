@@ -210,6 +210,7 @@ def chart_json(pool, k, V):
     d = core.load(tk, iv); ft = core.feats(d)
     n = len(d["c"]); t = n - 1; n0 = max(0, n - NSHOW)
     if d.get("drop", 0.0) > 0.3: return None, "원본에 거래 없이 채워진 날(거래량 0, 값 그대로)이 30%를 넘어 뺌. 원본을 정리해 다시 받으면 넣을 수 있음"
+    if time.time() - float(d["ts"][t]) > 15 * 86400: return None, "최근 2주 넘게 거래가 없음(거래정지 등)"
     if not ft["ok"][t]: return None, "최근 자료에 끊김(거래정지·빠진 봉)이 있어 지표가 맞지 않음"
     r = lambda a, m=5: [sig5(x, m) for x in a[n0:]]
     novol = bool((d["v"][-120:] > 0).mean() < 0.5)

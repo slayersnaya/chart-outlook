@@ -13,7 +13,9 @@ def stock(tk):
         time.sleep(2 + 3 * k)
     else: return tk, None
     d = d[["Open","High","Low","Close","Volume","Dividends"]].dropna(subset=["Open","High","Low","Close"])
+    kr = tk.endswith((".KS", ".KQ")) or tk in ("^KS11", "^KQ11"); now = pd.Timestamp.now("Asia/Seoul" if kr else "America/New_York")
     d.index = d.index.tz_localize(None).normalize(); d = d[~d.index.duplicated(keep="last")]
+    if now.hour * 60 + now.minute < (15 * 60 + 45 if kr else 16 * 60 + 15): d = d[d.index < now.tz_localize(None).normalize()]      # 장이 끝나기 전의 오늘 봉(미완성)은 뺀다
     if tk.endswith((".KS",".KQ")): d = d[d.Volume.fillna(0) > 0]
     d = d[(d[["Open","High","Low","Close"]] > 0).all(axis=1)]
     d.columns = ["o","h","l","c","v","div"]

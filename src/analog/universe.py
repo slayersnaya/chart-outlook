@@ -54,8 +54,9 @@ def n(tk, iv):
 if __name__ == "__main__":
     t0 = time.time(); base = rows(); st = [r for r in base if r[0] != "코인"]; seen = {r[1] for r in st}
     kr = [(c + ".KS", nm) for c, nm in list(W.WIDE_KS.items())] + [(c + ".KQ", nm) for c, nm in list(W.WIDE_KQ.items())]
+    xf = D / 'kr_extra.json'; kr += [tuple(x) for x in json.loads(xf.read_text('utf-8'))] if xf.exists() else []      # 코스피 전 종목(보통주) + 코스닥 시총 상위 150
     for tk, nm in kr:
-        if tk not in seen: st.append(("한국", tk, nm, "KRX:" + tk[:6]))
+        if tk not in seen: st.append(("한국", tk, nm, "KRX:" + tk[:6])); seen.add(tk)
     for x in US_ADD.split("|"):
         tk, nm = x.split(" ", 1)
         if tk not in seen: st.append(("미국", tk, nm, tk)); seen.add(tk)

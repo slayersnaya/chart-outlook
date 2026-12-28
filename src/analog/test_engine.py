@@ -202,7 +202,7 @@ def test_json(path):
                     check("plan ev 범위", -1 < st["ev"] < 10 and st["bars"] >= 0, f"{cid} {kind}")
     raw = Path(path).read_bytes(); gz = len(gzip.compress(raw, 6))
     if gz > 20e6: print(f"알림: gzip 크기가 목표 20MB 를 넘음({gz / 1e6:.1f}MB)")
-    check("크기(gzip 32MB 이하)", gz <= 32e6, f"{gz / 1e6:.1f}MB")
+    check("크기(gzip 45MB 이하)", gz <= 45e6, f"{gz / 1e6:.1f}MB")
     return len(R["charts"]), len(raw) / 1e6, gz / 1e6
 
 
