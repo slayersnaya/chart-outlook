@@ -12,6 +12,11 @@ def stock(tk):
         except Exception as e: err = e
         time.sleep(2 + 3 * k)
     else: return tk, None
+    if len(d) and pd.isna(d["Close"].iloc[-1]) and pd.notna(d["High"].iloc[-1]):      # 야후가 마지막 날 종가만 비워 줄 때가 있다: 그날 30분봉의 마지막 값으로 채운다
+        try:
+            m = yf.Ticker(tk).history(period="5d", interval="30m", auto_adjust=False, timeout=30); m = m[m.index.date == d.index[-1].date()]["Close"].dropna()
+            if len(m) and d["Low"].iloc[-1] * 0.999 <= m.iloc[-1] <= d["High"].iloc[-1] * 1.001: d.loc[d.index[-1], "Close"] = float(m.iloc[-1])
+        except Exception: pass
     d = d[["Open","High","Low","Close","Volume","Dividends"]].dropna(subset=["Open","High","Low","Close"])
     kr = tk.endswith((".KS", ".KQ")) or tk in ("^KS11", "^KQ11"); now = pd.Timestamp.now("Asia/Seoul" if kr else "America/New_York")
     d.index = d.index.tz_localize(None).normalize(); d = d[~d.index.duplicated(keep="last")]
